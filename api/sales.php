@@ -11,6 +11,10 @@ declare(strict_types=1);
  */
 require_once dirname(__DIR__) . '/include/bootstrap.php';
 
+// Deployment verification: identify the active pricing implementation in Network response headers.
+header('X-Sales-Pricing-Revision: legacy-stock-compatible');
+header('Cache-Control: no-store, private');
+
 function sale_fail(string $message, int $code=422): void { throw new DomainException($message, $code); }
 /** Diagnostic checkpoint, never derived from untrusted invoice fields. */
 function sale_diagnostic_stage(string $stage): void {
