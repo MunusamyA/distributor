@@ -12,7 +12,8 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/include/bootstrap.php';
 
 // Deployment verification: identify the active pricing implementation in Network response headers.
-header('X-Sales-Pricing-Revision: legacy-stock-compatible');
+const SALE_PRICING_REVISION = 'legacy-stock-compatible-debug-20261202';
+header('X-Sales-Pricing-Revision: '.SALE_PRICING_REVISION);
 header('Cache-Control: no-store, private');
 
 function sale_fail(string $message, int $code=422): void { throw new DomainException($message, $code); }
@@ -1236,6 +1237,31 @@ function sale_initial_purchase_quote(PDO $pdo,int $branch,array $p,string $date,
         return ['rate'=>null,'source'=>'missing','message'=>$e->getMessage(),'batch_no'=>(string)$first['batch_no'],'available'=>(float)$first['available_before']];
     }
     return ['rate'=>$rate,'source'=>$saved?'purchase':'legacy_master','batch_no'=>(string)$first['batch_no'],'available'=>(float)$first['available_before']];
+}
+/** Explicitly requested, authenticated, read-only allocation trace. No buying costs,
+ * customer details, SQL text or credentials are returned. Uses the same allocator
+ * and strict pricing resolver as posting, with locks disabled. */
+function sale_pricing_debug(PDO $pdo,int $branch,array $p,string $date,int $type,?int $batch,float $qty): array {
+    $trace=['revision'=>SALE_PRICING_REVISION,'branch_id'=>$branch,'product_id'=>(int)$p['id'],
+        'product_name'=>(string)$p['product_name'],'sales_type_id'=>$type,'invoice_date'=>$date,
+        'track_batch'=>(int)$p['track_batch'],'track_expiry'=>(int)$p['track_expiry'],
+        'conversion'=>(float)($p['secondary_conversion']??1),'selected_batch_id'=>$batch,
+        'requested_stock_qty'=>$qty,'quote'=>null,'allocations'=>[],'allocated_stock_qty'=>0.,'allocation_ok'=>false];
+    if($type<=0){$trace['message']='Select a customer / Sales Type first.';return $trace;}
+    $trace['quote']=sale_initial_purchase_quote($pdo,$branch,$p,$date,$type,$batch);
+    $moves=sale_item_assignments($pdo,$branch,['product'=>$p,'product_id'=>(int)$p['id'],'batch_id'=>$batch,'stock_qty'=>$qty],$date,[],true);
+    $allPriced=true;
+    foreach($moves as $m){
+        $bid=$m['batch_id']===null?null:(int)$m['batch_id'];$saved=false;
+        $row=['batch_id'=>$bid,'batch_no'=>(string)$m['batch_no'],'quantity'=>(float)$m['amount'],'available_before'=>(float)$m['available_before'],'rate'=>null,'source'=>'missing'];
+        try{$row['rate']=sale_batch_primary_price($pdo,$branch,$p,$bid,$type,$saved,true);$row['source']=$saved?'purchase':'legacy_master';}
+        catch(DomainException $e){$row['message']=$e->getMessage();$allPriced=false;}
+        $trace['allocations'][]=$row;$trace['allocated_stock_qty']=round($trace['allocated_stock_qty']+$row['quantity'],3);
+    }
+    $trace['shortage']=round(max(0.,$qty-$trace['allocated_stock_qty']),3);
+    $trace['allocation_ok']=$allPriced && $trace['shortage']<=0.00001 && $qty>0;
+    $trace['message']=$trace['allocation_ok']?'Allocation and prices verified (read-only).':($trace['shortage']>0?'Insufficient eligible stock on invoice date.':'One or more stock allocations lack a valid price.');
+    return $trace;
 }
 /** Valid two-digit GST state code. Legacy customer data may have unusable values. */
 function sale_state_snapshot($value): ?string {
@@ -2611,7 +2637,7 @@ function sale_http(): void {
             $brand=sale_profit_allowed($u,'brand-wise-report.php');
             json_success('Profit access', ['allowed'=>$access,'brand_report'=>$brand]);
         }
-        if($action==='product_insights'){
+        if($action==='product_insights'||$action==='pricing_debug'){
             $productId=sale_id($body['product_ref']??null,'product');
             $date=sale_date($body['date']??date('Y-m-d'),'invoice date');
             $saleType=filter_var($body['sales_type_id']??0,FILTER_VALIDATE_INT);
@@ -2626,6 +2652,10 @@ function sale_http(): void {
             if($saleType>0 && !sale_row($pdo,'SELECT id FROM sales_types WHERE id=? AND branch_id=? AND status=1',[$saleType,$branch]))
                 sale_fail('Sales Type unavailable.');
             $selectedBatch=sale_optional_id($body['batch_ref']??null,'product_batch');
+            if($action==='pricing_debug'){
+                $qty=sale_num($body['stock_qty']??1,'debug stock quantity',false,3);
+                json_success('Read-only Sales pricing diagnostic',sale_pricing_debug($pdo,$branch,sale_product($pdo,$branch,$productId),$date,(int)$saleType,$selectedBatch,$qty));
+            }
             json_success('Product stock, schemes, purchase rate and latest MRP',sale_product_insights($pdo,$branch,$productId,$date,(int)$saleType,$selectedBatch));
         }
 
