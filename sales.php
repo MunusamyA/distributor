@@ -482,6 +482,12 @@ $pageTitle = 'Sales Billing';
                 </div>
                 <span id="salesPromotionStatus" aria-live="polite"></span>
                 <button id="salesRecheckStock" type="button" class="sales-action-btn" hidden>Recheck stock / prices</button>
+                <style>#salesPricingDebug[hidden],#salesPricingDebugPanel[hidden]{display:none!important}</style>
+                <button id="salesPricingDebug" type="button" class="sales-action-btn" hidden>Debug pricing</button>
+                <section id="salesPricingDebugPanel" hidden style="flex:1 1 100%;min-width:0;padding:8px;border:1px solid var(--ui-border);border-radius:6px">
+                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><strong>Sales pricing diagnostic (read-only)</strong><button id="salesPricingDebugCopy" type="button" class="sales-action-btn">Copy result</button></div>
+                    <pre id="salesPricingDebugOutput" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;font-size:12px;margin:8px 0 0"></pre>
+                </section>
             </div>
             <div id="productStatus" class="sales-table-status" aria-live="polite">Search a product to start.</div>
         </section>
@@ -665,6 +671,7 @@ $pageTitle = 'Sales Billing';
     'use strict';
     const $ = id => document.getElementById(id);
     const pageQuery = new URLSearchParams(window.location.search);
+    const pricingDebugMode = pageQuery.get('pricing_debug') === '1';
     const editingRef = pageQuery.get('ref') || '';
     const fromDispatch = !!editingRef && pageQuery.get('return_to') === 'dispatch';
     const dispatchReturnUrl = () => {
@@ -1950,6 +1957,43 @@ $pageTitle = 'Sales Billing';
                 sale_tax_type:l.saleTaxType,discount_type:l.discountType,discount_value:l.discountValue}))
         };
     }
+    // Opt-in diagnosis only. The normal App.api flow and invoice posting are unchanged.
+    async function salesDebugRequest(url, body){
+        const target=new URL(url,window.location.href);
+        if(target.origin!==window.location.origin)throw new Error('Invalid diagnostic endpoint');
+        target.searchParams.set('_pricing_debug_nonce',String(Date.now()));
+        const headers={Authorization:'Bearer '+App.getToken(),Accept:'application/json'};
+        const opts={method:body?'POST':'GET',headers,cache:'no-store',credentials:'same-origin',redirect:'error'};
+        if(body){headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}
+        const response=await fetch(target,opts);
+        let data;try{data=await response.json();}catch(e){data={success:false,message:'Non-JSON response; check server routing / PHP logs.'};}
+        return {http_status:response.status,revision:response.headers.get('X-Sales-Pricing-Revision')||null,success:data.success===true,message:data.message||'',data:data.data||null};
+    }
+    async function runSalesPricingDebug(){
+        const button=$('salesPricingDebug'),panel=$('salesPricingDebugPanel'),output=$('salesPricingDebugOutput');
+        panel.hidden=false;button.disabled=true;output.textContent='Running read-only pricing checks…';
+        const report={frontend_revision:'legacy-stock-compatible-debug-20261202',endpoint:new URL('api/sales.php',location.href).origin+new URL('api/sales.php',location.href).pathname,sales_type_id:selectedPricingType(),invoice_date:$('invoiceDate').value,quantity_mode:state.quantityMode,lines:[]};
+        try{
+            if(!state.lines.length||!hasPricingContext())throw new Error('Select customer, product and Sales Type first.');
+            for(const line of state.lines){
+                const qty=effectivePieces(line), base='api/sales.php?product_ref='+encodeURIComponent(line.product.ref)+'&date='+encodeURIComponent($('invoiceDate').value)+'&sales_type_id='+encodeURIComponent(String(selectedPricingType()))+(state.selectedCustomer?.ref?'&customer_ref='+encodeURIComponent(state.selectedCustomer.ref):'')+(line.batchRef?'&batch_ref='+encodeURIComponent(line.batchRef):'');
+                const item={product:line.product.product_name||line.product.name||'Product',requested_stock_qty:qty};
+                report.lines.push(item);
+                try{
+                    const q=await salesDebugRequest(base+'&action=product_insights');
+                    item.initial_quote={http_status:q.http_status,revision:q.revision,success:q.success,message:q.message,stock_qty:q.data?.stock_qty??null,rate_quote:q.data?.rate_quote??null};
+                    const trace=await salesDebugRequest(base+'&action=pricing_debug&stock_qty='+encodeURIComponent(String(qty||0.001)));
+                    item.allocation_trace={http_status:trace.http_status,revision:trace.revision,success:trace.success,message:trace.message,trace:trace.data};
+                }catch(e){item.error=e.message;}
+            }
+            const payload=promoPayload();
+            if(payload){
+                const r=await salesDebugRequest('api/sales.php',payload);
+                report.quantity_preview={http_status:r.http_status,revision:r.revision,success:r.success,message:r.message,allocation_checked:r.data?.allocation_checked??null,items:(r.data?.items||[]).map(x=>({source_index:x.source_index,rate:x.rate,rate_source:x.rate_source,stock_qty:x.stock_qty,allocations:x.allocations}))};
+            }else report.quantity_preview={message:'Enter a positive quantity on all rows.'};
+        }catch(e){report.error=e.message;}
+        finally{output.textContent=JSON.stringify(report,null,2);console.info('Sales pricing diagnostic',report);button.disabled=false;}
+    }
     function schedulePromotionPreview(){
         const payload=promoPayload();
         const key=payload?JSON.stringify(payload):'';
@@ -3056,6 +3100,11 @@ $pageTitle = 'Sales Billing';
                 event.preventDefault();event.stopPropagation();cancelProductReplacement();
             }
         });
+        if(pricingDebugMode){
+            $('salesPricingDebug').hidden=false;
+            $('salesPricingDebug').addEventListener('click',runSalesPricingDebug);
+            $('salesPricingDebugCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('salesPricingDebugOutput').textContent);$('salesPricingDebugCopy').textContent='Copied';}catch(e){feedback('Select and copy the diagnostic text manually.','warning');}});
+        }
         $('salesRecheckStock').addEventListener('click',()=>{if(state.saving||$('postOnly').dataset.posted)return;state.insightCache.clear();state.insightPending.clear();state.lines.forEach(l=>delete l.rateQuoteErrorKey);++promotionSeq;clearTimeout(promotionTimer);lastProfitPreview=null;lastProfitPayload=null;promotionPreview=null;promotionPreviewKey='';promotionFailedKey='';promotionRequestKey='';recalculate();state.lines.forEach(loadProductInsights);});
         $('itemsTable').addEventListener('click',event=>{
             const auto=event.target.closest('[data-auto-price]');if(auto){const line=state.lines.find(l=>l.localId===Number(auto.dataset.autoPrice));if(line&&!state.editMode&&can('rate_edit')){line.autoRate=true;line.rate=0;recalculate();}return;}
@@ -3306,4 +3355,4 @@ setTimeout(sync,200);
 })();
 </script>
 </body>
-</html>
+</html>1
