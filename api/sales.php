@@ -11,9 +11,7 @@ declare(strict_types=1);
  */
 require_once dirname(__DIR__) . '/include/bootstrap.php';
 
-// Deployment verification: identify the active pricing implementation in Network response headers.
-const SALE_PRICING_REVISION = 'legacy-stock-compatible-debug-20261202';
-header('X-Sales-Pricing-Revision: '.SALE_PRICING_REVISION);
+// Sales stock and price responses must not be cached.
 header('Cache-Control: no-store, private');
 
 function sale_fail(string $message, int $code=422): void { throw new DomainException($message, $code); }
@@ -782,6 +780,16 @@ function sale_batch_verify_preview(array $calc,array $body): void {
     if(!hash_equals(sale_batch_preview_key($calc),(string)($body['batch_preview_key']??'')))sale_fail('Batch stock or rates changed. Refresh the Sales pricing preview and review totals before saving.',409);
 }
 
+function sale_batch_column_enabled(int $branch): bool {
+    return strtolower((string)app_setting('show_batch_column','on',$branch))!=='off';
+}
+/** Only new/changed manual choices depend on visibility. Saved historical allocations remain intact. */
+function sale_validate_billing_batch_choice(int $branch,?int $batch,string $batchText,?array $prior,int $pid): void {
+    if($prior && (int)$prior['product_id']===$pid && (int)($prior['batch_id']??0)===(int)($batch??0))return;
+    if($batch===null && $batchText==='')return;
+    if(!sale_batch_column_enabled($branch))sale_fail('Batch selection is disabled in Billing Settings. Use automatic stock allocation.',409);
+    sale_need('batch_edit');
+}
 function sale_compute(PDO $pdo,int $branch,array $body,array $cust,array $branchRow,?int $quantityMode=null): array {
     $quantityMode = $quantityMode === null ? sale_quantity_mode($branch) : $quantityMode;
     if(!in_array($quantityMode,[0,1],true)) sale_fail('Invalid Sales quantity mode.');
@@ -848,7 +856,7 @@ function sale_compute(PDO $pdo,int $branch,array $body,array $cust,array $branch
             if(count($matches)>1)sale_fail('Multiple batches have this number. Select exact batch/expiry.');
             $batch=$matches? (int)$matches[0]['id']:null;
         }
-        if((int)$p['track_batch']===1 && $batchText!=='' && $batch===null) sale_fail('Selected batch does not exist.');
+        if($batchText!=='' && $batch===null) sale_fail('Selected batch does not exist.');
         if($batch!==null){
             $check=sale_row($pdo,'SELECT id,batch_no,stock_qty,expiry_date FROM product_batches WHERE id=? AND product_id=? AND branch_id=?',[$batch,$pid,$branch]);
             if(!$check)sale_fail('Batch does not match product.');
@@ -860,6 +868,7 @@ function sale_compute(PDO $pdo,int $branch,array $body,array $cust,array $branch
             $oldId=sale_id($item['item_ref'],'sales_invoice_item');$prior=$priorRows[$oldId]??null;
             if(!$prior)sale_fail('Sales item does not belong to this invoice.',409);
         }
+        sale_validate_billing_batch_choice($branch,$batch,$batchText,$prior,$pid);
         $oldGroup=$prior && (int)$prior['product_id']===$pid ? (int)$prior['batch_price_group']:0;
         $keepGroup=$oldGroup>0 && abs((float)$prior['rate']-$rate)<.00001;
         if($keepGroup && (int)$priorHeader['sales_type_id']!==$typeId)sale_fail('Sales Type changed for a saved batch-price line. Remove it and select the product again.',409);
@@ -1222,6 +1231,26 @@ function sale_item_assignments(PDO $pdo,int $branch,array $line,string $document
     }
 
 }
+/** Read-only billing options include internal purchase lots even when physical tracking is off. */
+function sale_billing_batch_options(PDO $pdo,int $branch,array $product,string $date,int $type): array {
+    $pid=(int)$product['id'];
+    $rows=sale_rows($pdo,'SELECT id,batch_no,expiry_date,stock_qty FROM product_batches WHERE branch_id=? AND product_id=? AND stock_qty>0 ORDER BY id',[$branch,$pid]);
+    $out=[];
+    foreach($rows as $r){
+        $bid=(int)$r['id'];
+        $moves=sale_item_assignments($pdo,$branch,['product'=>$product,'product_id'=>$pid,'batch_id'=>$bid,'stock_qty'=>.001],$date,[],true);
+        if(!$moves)continue;
+        $r['stock_qty']=(float)$moves[0]['available_before'];
+        $r['rate']=null;$r['price_status']='pending';
+        if($type>0){
+            $saved=false;
+            try{$r['rate']=sale_batch_primary_price($pdo,$branch,$product,$bid,$type,$saved,true);$r['price_status']=$saved?'purchase':'legacy_master';}
+            catch(DomainException $e){$r['price_status']='missing';}
+        }
+        $r['ref']=encryptReference('product_batch',$bid);unset($r['id']);$out[]=$r;
+    }
+    return $out;
+}
 /** First eligible receipt price before a quantity is entered. Use the exact
  * posting allocator's date, expiry and FIFO/FEFO policy in read-only mode.
  * A minimum stock-unit probe selects the first eligible lot, without reserving
@@ -1237,31 +1266,6 @@ function sale_initial_purchase_quote(PDO $pdo,int $branch,array $p,string $date,
         return ['rate'=>null,'source'=>'missing','message'=>$e->getMessage(),'batch_no'=>(string)$first['batch_no'],'available'=>(float)$first['available_before']];
     }
     return ['rate'=>$rate,'source'=>$saved?'purchase':'legacy_master','batch_no'=>(string)$first['batch_no'],'available'=>(float)$first['available_before']];
-}
-/** Explicitly requested, authenticated, read-only allocation trace. No buying costs,
- * customer details, SQL text or credentials are returned. Uses the same allocator
- * and strict pricing resolver as posting, with locks disabled. */
-function sale_pricing_debug(PDO $pdo,int $branch,array $p,string $date,int $type,?int $batch,float $qty): array {
-    $trace=['revision'=>SALE_PRICING_REVISION,'branch_id'=>$branch,'product_id'=>(int)$p['id'],
-        'product_name'=>(string)$p['product_name'],'sales_type_id'=>$type,'invoice_date'=>$date,
-        'track_batch'=>(int)$p['track_batch'],'track_expiry'=>(int)$p['track_expiry'],
-        'conversion'=>(float)($p['secondary_conversion']??1),'selected_batch_id'=>$batch,
-        'requested_stock_qty'=>$qty,'quote'=>null,'allocations'=>[],'allocated_stock_qty'=>0.,'allocation_ok'=>false];
-    if($type<=0){$trace['message']='Select a customer / Sales Type first.';return $trace;}
-    $trace['quote']=sale_initial_purchase_quote($pdo,$branch,$p,$date,$type,$batch);
-    $moves=sale_item_assignments($pdo,$branch,['product'=>$p,'product_id'=>(int)$p['id'],'batch_id'=>$batch,'stock_qty'=>$qty],$date,[],true);
-    $allPriced=true;
-    foreach($moves as $m){
-        $bid=$m['batch_id']===null?null:(int)$m['batch_id'];$saved=false;
-        $row=['batch_id'=>$bid,'batch_no'=>(string)$m['batch_no'],'quantity'=>(float)$m['amount'],'available_before'=>(float)$m['available_before'],'rate'=>null,'source'=>'missing'];
-        try{$row['rate']=sale_batch_primary_price($pdo,$branch,$p,$bid,$type,$saved,true);$row['source']=$saved?'purchase':'legacy_master';}
-        catch(DomainException $e){$row['message']=$e->getMessage();$allPriced=false;}
-        $trace['allocations'][]=$row;$trace['allocated_stock_qty']=round($trace['allocated_stock_qty']+$row['quantity'],3);
-    }
-    $trace['shortage']=round(max(0.,$qty-$trace['allocated_stock_qty']),3);
-    $trace['allocation_ok']=$allPriced && $trace['shortage']<=0.00001 && $qty>0;
-    $trace['message']=$trace['allocation_ok']?'Allocation and prices verified (read-only).':($trace['shortage']>0?'Insufficient eligible stock on invoice date.':'One or more stock allocations lack a valid price.');
-    return $trace;
 }
 /** Valid two-digit GST state code. Legacy customer data may have unusable values. */
 function sale_state_snapshot($value): ?string {
@@ -1306,23 +1310,61 @@ function sale_saved_coupon(PDO $pdo,int $branch,int $invoice): string {
         if(is_array($v) && ($v['event']??'')==='sales_coupon_snapshot')return (string)($v['coupon_code']??'');}
     return '';
 }
-/** Posted per-base-unit acquisition cost; NULL means genuinely unverified. */
-function sale_issue_unit_cost(PDO $pdo,int $branch,int $product,?int $batch): ?float {
-    if($batch===null)return null;
-    $r=sale_row($pdo,"SELECT SUM(pi.taxable_amount) net,
-      SUM((pi.primary_qty+pi.free_primary_qty)*COALESCE(NULLIF(pi.secondary_conversion,0),1)
-       + pi.secondary_qty+pi.free_secondary_qty) units
-      FROM product_batches pb
-      JOIN purchase_items pi ON pi.product_id=pb.product_id
-        -- purchase_items.batch_no is utf8mb4_unicode_ci whereas
-        -- product_batches.batch_no is utf8mb4_general_ci in the supplied schema.
-        -- Explicitly align the comparison; do NOT alter any existing batch data.
-        AND pi.batch_no = pb.batch_no COLLATE utf8mb4_unicode_ci
-        AND pi.expiry_date <=> pb.expiry_date
-      JOIN purchases p ON p.id=pi.purchase_id AND p.branch_id=pb.branch_id AND p.status=1
-      WHERE pb.id=? AND pb.branch_id=? AND pb.product_id=?",[$batch,$branch,$product]);
-    if(!$r || $r['net']===null || $r['units']===null || (float)$r['units']<=0 || (float)$r['net']<0)return null;
-    return round((float)$r['net']/(float)$r['units'],8);
+/** A homogeneous, reconciled receipt pool has a verifiable acquisition cost.
+ * Old unbatched receipts can be costed only when the journal proves their source.
+ * Never assume FIFO within an old pooled balance with different purchase costs.
+ * No latest-purchase / Product Master cost fallback is permitted. */
+function sale_issue_unit_cost(PDO $pdo,int $branch,int $product,?int $batch,?string $date=null,float $requiredQty=0.): ?float {
+    $date=$date??date('Y-m-d');
+    $p=sale_row($pdo,'SELECT primary_unit_id,secondary_unit_id,secondary_conversion,opening_stock_small_qty FROM products WHERE branch_id=? AND id=?',[$branch,$product]);
+    if(!$p)return null;
+    if($batch===null && abs((float)$p['opening_stock_small_qty'])>.0005)return null;
+    $primary=(int)$p['primary_unit_id'];$secondary=(int)($p['secondary_unit_id']??0);
+    $conversion=$secondary>0?(float)$p['secondary_conversion']:1.;
+    if($conversion<=0)return null;
+    $receiptSql="SELECT pu.id AS purchase_id,pi.primary_unit_id,pi.secondary_unit_id,pi.secondary_conversion,
+       pi.primary_qty,pi.secondary_qty,pi.free_primary_qty,pi.free_secondary_qty,pi.taxable_amount
+       FROM purchase_items pi JOIN purchases pu ON pu.id=pi.purchase_id AND pu.status=1
+       WHERE pu.branch_id=? AND pi.product_id=? AND pu.purchase_date<=?";
+    $args=[$branch,$product,$date];
+    if($batch===null){$receiptSql.=" AND (pi.batch_no IS NULL OR TRIM(pi.batch_no)='')";}
+    else{$receiptSql.=" AND EXISTS (SELECT 1 FROM product_batches pb WHERE pb.branch_id=pu.branch_id AND pb.product_id=pi.product_id AND pb.id=? AND pi.batch_no=pb.batch_no COLLATE utf8mb4_unicode_ci AND pi.expiry_date <=> pb.expiry_date)";$args[]=$batch;}
+    $receipts=sale_rows($pdo,$receiptSql,$args);
+    if(!$receipts)return null;
+    $expected=[];$totalNet=0.;$totalUnits=0.;$unit=null;
+    foreach($receipts as $r){
+        $conv=(int)($r['secondary_unit_id']??0)>0?(float)$r['secondary_conversion']:1.;
+        if((int)$r['primary_unit_id']!==$primary||(int)($r['secondary_unit_id']??0)!==$secondary||abs($conv-$conversion)>.000001)return null;
+        $qty=((float)$r['primary_qty']+(float)$r['free_primary_qty'])*$conv+(float)$r['secondary_qty']+(float)$r['free_secondary_qty'];
+        $net=(float)$r['taxable_amount'];
+        if($qty<=0||$r['taxable_amount']===null||$net<0)return null;
+        $u=$net/$qty;
+        if($unit!==null&&abs($unit-$u)>0.00000001)return null;
+        $unit=$u;$id=(int)$r['purchase_id'];$expected[$id]=($expected[$id]??0.)+$qty;
+        $totalNet+=$net;$totalUnits+=$qty;
+    }
+    // Check all receipts are backed by matching journal quantities. Unexplained
+    // inbound stock, opening adjustments or an ambiguous receipt edit withhold cost.
+    $sql="SELECT id,transaction_type,reference_type,reference_id,qty_in,qty_out FROM stock_transactions WHERE branch_id=? AND product_id=? AND transaction_date<=? AND ".($batch===null?'batch_id IS NULL':'batch_id=?')." ORDER BY transaction_date,id";
+    $args=[$branch,$product,$date];if($batch!==null)$args[]=$batch;
+    $journal=sale_rows($pdo,$sql,$args);$received=[];$issues=[];$balance=0.;
+    foreach($journal as $m){
+        $in=(float)$m['qty_in'];$out=(float)$m['qty_out'];$ref=(int)$m['reference_id'];$kind=(string)$m['reference_type'];$type=(int)$m['transaction_type'];
+        if($in<0||$out<0||($in>0&&$out>0))return null;
+        if($kind==='purchase'&&$type===1&&$in>0&&$out==0){$received[$ref]=($received[$ref]??0.)+$in;}
+        elseif($kind==='purchase_edit_reverse'&&$type===5&&$out>0&&$in==0){$received[$ref]=($received[$ref]??0.)-$out;}
+        elseif($kind==='sales_invoice_item'&&$type===2&&$out>0&&$in==0){$issues[(int)$m['id']]=$out;}
+        elseif($kind==='sales_issue_reversal'&&$type===5&&$in>0&&$out==0&&isset($issues[$ref])&&abs($issues[$ref]-$in)<.0005){unset($issues[$ref]);}
+        elseif($kind==='purchase_return_item'&&$type===3&&$out>0&&$in==0){/* Removal does not change homogeneous acquisition cost. */}
+        else{return null;}
+        $balance+=$in-$out;
+        // Purchase edits may temporarily reverse stock before rebooking. Their
+        // final receipt totals must match the current purchase items below.
+    }
+    if($balance<-.0005||$balance+.0005<$requiredQty)return null;
+    foreach($received as $id=>$qty){if(abs($qty-($expected[$id]??0.))>.0005)return null;}
+    foreach($expected as $id=>$qty){if(abs($qty-($received[$id]??0.))>.0005)return null;}
+    return $totalUnits>0?$totalNet/$totalUnits:null;
 }
 /** An active historical sale issue is one without a matching explicit compensation. */
 function sale_active_issue_sql(string $alias='st'): string {
@@ -1355,7 +1397,7 @@ function sale_stock_out(PDO $pdo,int $branch,int $user,int $invoiceId,int $itemI
         sale_history_event($pdo,$branch,$user,$invoiceId,ACTION_POST,[
            'event'=>'sales_stock_cost_snapshot','stock_transaction_id'=>$movementId,
            'sales_invoice_item_id'=>$itemId,'product_id'=>(int)$l['product_id'],
-           'batch_id'=>$m['batch_id'],'cost_per_base_unit'=>sale_issue_unit_cost($pdo,$branch,(int)$l['product_id'],$m['batch_id']),
+           'batch_id'=>$m['batch_id'],'cost_per_base_unit'=>sale_issue_unit_cost($pdo,$branch,(int)$l['product_id'],$m['batch_id'],$date),
         ]);
     }
 }
@@ -2530,93 +2572,22 @@ function sale_profit_allowed(array $u,string $path): bool {
     $s->execute([$path]);$menu=$s->fetch(PDO::FETCH_ASSOC);
     return $menu && in_array(ACTION_VIEW,effective_actions_for_menu($u,$menu),true);
 }
-/** Read-only live estimate; product costs are looked up server-side, never
- * supplied by the browser. Accurate historical profit uses posting snapshots. */
-function sale_profit_preview(PDO $pdo,array $user,int $branch,array $data): array {
-    sale_permission(ACTION_VIEW);
-    if(!sale_profit_allowed($user,'product-wise-report.php'))sale_fail('Profit information is restricted to Product-wise Report viewers.',403);
-    $lines=$data['items']??null;
-    if(!is_array($lines)||!$lines||count($lines)>150) sale_fail('Add between 1 and 150 product rows.');
-    $date=sale_date($data['invoice_date']??date('Y-m-d'),'Invoice Date');
-    $res=[];$sales=0.;$cost=0.;$missing=0;
-    foreach($lines as $line){
-        if(!is_array($line))sale_fail('Invalid product row.');
-        $pid=sale_id($line['product_ref']??null,'product');
-        $p=sale_row($pdo,'SELECT p.id,p.product_name,p.brand_id,p.track_batch,p.purchase_price,p.purchase_tax_type,p.pricing_unit_id,p.primary_unit_id,p.secondary_unit_id,p.secondary_conversion,h.gst_rate,b.brand_name FROM products p LEFT JOIN hsn_master h ON h.id=p.hsn_id AND h.branch_id=p.branch_id LEFT JOIN brands b ON b.id=p.brand_id AND b.branch_id=p.branch_id WHERE p.branch_id=? AND p.id=? AND p.status=1',[$branch,$pid]);
-        if(!$p) sale_fail('Product not available in this branch.');
-        $qty=sale_num($line['qty_base']??null,'Base quantity',false,3);
-        $net=sale_num($line['taxable']??null,'Sales excl GST',true,2);
-        $tax=sale_num($line['gst']??null,'GST',true,2);
-        $unitCost=null;$source='Unverified';
-        $batchRef=trim((string)($line['batch_ref']??''));
-        if($batchRef!==''){
-            $bid=sale_id($batchRef,'product_batch');
-            $batch=sale_row($pdo,'SELECT id FROM product_batches WHERE id=? AND branch_id=? AND product_id=?',[$bid,$branch,$pid]);
-            if(!$batch)sale_fail('Batch does not belong to the chosen product.');
-            $unitCost=sale_issue_unit_cost($pdo,$branch,$pid,$bid);
-            if($unitCost!==null)$source='Purchased batch cost';
-        }
-        if($unitCost===null && $batchRef===''){
-            // Product Master price is a *fallback estimate*, not a historical
-            // purchase-cost snapshot; never disguise it as verified inventory COGS.
-            $price=(float)($p['purchase_price']??0);
-            $conversion=(float)($p['secondary_conversion']??0);
-            if($price>0){
-                if($conversion>0 && (int)$p['pricing_unit_id']===(int)$p['primary_unit_id'] && (int)$p['secondary_unit_id']>0)$price/=$conversion;
-                elseif((int)$p['pricing_unit_id']>0 && (int)$p['pricing_unit_id']!==(int)$p['secondary_unit_id'] && (int)$p['pricing_unit_id']!==(int)$p['primary_unit_id'])$price=0.;
-                if((int)$p['purchase_tax_type']===1){$rate=max(0.,(float)($p['gst_rate']??0));$price/=(1+$rate/100);}
-                if($price>0){$unitCost=$price;$source='Product Master estimate';}
-            }
-        }
-        $lineCost=$unitCost===null?null:sale_money($qty*$unitCost);
-        $lineProfit=$lineCost===null?null:sale_money($net-$lineCost);
-        if($lineCost===null)$missing++;else $cost+=$lineCost;
-        $sales+=$net;
-        $res[]=['product'=>(string)$p['product_name'],'brand'=>(string)($p['brand_name']??'Unbranded'),
-          'sales'=>$net,'gst'=>$tax,'cost'=>$lineCost,'profit'=>$lineProfit,'cost_source'=>$source];
-    }
-    $sales=sale_money($sales);
-    return ['rows'=>$res,'summary'=>['sales'=>$sales,'cost'=>$missing?null:sale_money($cost),
-       'profit'=>$missing?null:sale_money($sales-$cost),
-       'margin'=>$missing||$sales<=0?null:sale_money(($sales-$cost)/$sales*100),
-       'unverified'=>$missing], 'estimated'=>true];
-}
-
-/** Preview-only fallback: use the latest dated purchase's effective ex-GST cost,
- * then Product Master if no purchase exists. Never write estimates to posting snapshots. */
-function sale_preview_estimate_unit_cost(PDO $pdo,int $branch,array $p,string $date): array {
-    $lot=sale_row($pdo,"SELECT SUM(pi.taxable_amount) net,
-      SUM((pi.primary_qty+pi.free_primary_qty)*COALESCE(NULLIF(pi.secondary_conversion,0),1)
-          +pi.secondary_qty+pi.free_secondary_qty) units
-      FROM purchase_items pi WHERE pi.product_id=? AND pi.purchase_id=(
-      SELECT ph.id FROM purchases ph JOIN purchase_items px ON px.purchase_id=ph.id
-      WHERE ph.branch_id=? AND ph.status=1 AND ph.purchase_date<=? AND px.product_id=?
-      ORDER BY ph.purchase_date DESC,ph.id DESC LIMIT 1)",[(int)$p['id'],$branch,$date,(int)$p['id']]);
-    if($lot && $lot['net']!==null && (float)$lot['net']>=0 && (float)$lot['units']>0)
-        return [(float)$lot['net']/(float)$lot['units'],'Latest purchase estimate'];
-    $price=(float)($p['purchase_price']??0);$unit=(int)($p['pricing_unit_id']??0);
-    $primary=(int)($p['primary_unit_id']??0);$secondary=(int)($p['secondary_unit_id']??0);
-    if($price<=0 || !$unit || !in_array($unit,array_filter([$primary,$secondary]),true))return [null,'Unverified'];
-    if($secondary>0 && $unit===$primary){$conv=(float)($p['secondary_conversion']??0);if($conv<=0)return [null,'Unverified'];$price/=$conv;}
-    if((int)($p['purchase_tax_type']??2)===1)$price/=1+max(0.,(float)($p['hsn_gst_rate']??0))/100;
-    return [$price,'Product Master estimate'];
-}
-/** Verified allocated batch costs take priority; estimates are preview-only. */
+/** Profit uses only the current server allocation and verified acquisition costs.
+ * Unavailable provenance or deferred tax never produces a numeric margin. */
 function sale_allocated_profit(PDO $pdo,int $branch,array $line,string $date,bool $deferredTax=false): array {
-    $net=(float)($line['tax']['taxable']??0);
-    if($deferredTax){$base=max(0.,(float)($line['base']??0)-(float)($line['promo']??0)-(float)($line['overall']??0));
-        $net=sale_money((int)($line['sale_tax_type']??2)===1?$base/(1+max(0.,(float)($line['product']['hsn_gst_rate']??0))/100):$base);}
-    $cost=0.;$known=true;$estimated=false;$sources=[];$moves=$line['allocated_moves']??[];
-    if(!$moves){$estimated=true;$moves=[['batch_id'=>$line['batch_id']??null,'amount'=>(float)$line['stock_qty']]];}
-    $fallback=null;
-    foreach($moves as $m){$bid=$m['batch_id']===null?null:(int)$m['batch_id'];
-        $unit=sale_issue_unit_cost($pdo,$branch,(int)$line['product_id'],$bid);$source=empty($line['allocated_moves'])?'Selected batch cost estimate':'Allocated batch purchase cost';
-        if($unit===null){$estimated=true;$fallback??=sale_preview_estimate_unit_cost($pdo,$branch,$line['product'],$date);[$unit,$source]=$fallback;}
-        if($unit===null){$known=false;break;}$cost+=(float)$m['amount']*$unit;$sources[$source]=true;
+    $net=$deferredTax?null:(float)($line['tax']['taxable']??0);
+    $moves=$line['allocated_moves']??[];$cost=0.;$sources=[];
+    $known=!$deferredTax && !empty($moves) && abs(array_sum(array_column($moves,'amount'))-(float)$line['stock_qty'])<.0005;
+    if($known)foreach($moves as $m){
+        $bid=$m['batch_id']===null?null:(int)$m['batch_id'];
+        $unit=sale_issue_unit_cost($pdo,$branch,(int)$line['product_id'],$bid,$date,(float)$m['amount']);
+        if($unit===null){$known=false;break;}
+        $cost+=(float)$m['amount']*$unit;
+        $sources[$bid===null?'Verified legacy purchase cost':'Verified purchase lot cost']=true;
     }
     $cost=$known?sale_money($cost):null;$profit=$known?sale_money($net-$cost):null;
-    return ['net'=>$net,'cost'=>$cost,'profit'=>$profit,'estimated'=>$estimated||$deferredTax,
-        'cost_source'=>$known?implode(' + ',array_keys($sources)):'Unverified',
+    return ['net'=>$net,'cost'=>$cost,'profit'=>$profit,'estimated'=>false,'verified'=>$known,
+        'cost_source'=>$known?implode(' + ',array_keys($sources)):'Purchase cost or allocation unverified',
         'margin'=>$known&&$net>0?sale_money($profit/$net*100):null,
         'markup'=>$known&&$cost>0?sale_money($profit/$cost*100):null];
 }
@@ -2631,13 +2602,13 @@ function sale_http(): void {
         if($action==='dispatch_ready')json_success('Final Invoices awaiting dispatch',sale_dispatch_ready($pdo,$u,$branch,$body));
         if($action==='dispatch_invoices')json_success('Dispatched Final Invoices',sale_dispatch_history($pdo,$u,$branch,$body));
         if($action==='dispatch_attempt_history')json_success('Dispatch attempts',sale_dispatch_attempt_history($pdo,$u,$branch,$body));
-        if($action==='permissions') json_success('Sales permissions', ['permissions'=>sale_caps(), 'quantity_mode'=>sale_quantity_mode($branch)===1?'on':'off', 'gst_column_mode'=>sale_gst_column_mode($branch), 'show_batch_column'=>strtolower((string)app_setting('show_batch_column','on',$branch))==='off'?'off':'on']);
+        if($action==='permissions') json_success('Sales permissions', ['permissions'=>sale_caps(), 'quantity_mode'=>sale_quantity_mode($branch)===1?'on':'off', 'gst_column_mode'=>sale_gst_column_mode($branch), 'show_batch_column'=>sale_batch_column_enabled($branch)?'on':'off']);
         if($action==='profit_access'){
             $access=sale_profit_allowed($u,'product-wise-report.php');
             $brand=sale_profit_allowed($u,'brand-wise-report.php');
             json_success('Profit access', ['allowed'=>$access,'brand_report'=>$brand]);
         }
-        if($action==='product_insights'||$action==='pricing_debug'){
+        if($action==='product_insights'){
             $productId=sale_id($body['product_ref']??null,'product');
             $date=sale_date($body['date']??date('Y-m-d'),'invoice date');
             $saleType=filter_var($body['sales_type_id']??0,FILTER_VALIDATE_INT);
@@ -2652,10 +2623,6 @@ function sale_http(): void {
             if($saleType>0 && !sale_row($pdo,'SELECT id FROM sales_types WHERE id=? AND branch_id=? AND status=1',[$saleType,$branch]))
                 sale_fail('Sales Type unavailable.');
             $selectedBatch=sale_optional_id($body['batch_ref']??null,'product_batch');
-            if($action==='pricing_debug'){
-                $qty=sale_num($body['stock_qty']??1,'debug stock quantity',false,3);
-                json_success('Read-only Sales pricing diagnostic',sale_pricing_debug($pdo,$branch,sale_product($pdo,$branch,$productId),$date,(int)$saleType,$selectedBatch,$qty));
-            }
             json_success('Product stock, schemes, purchase rate and latest MRP',sale_product_insights($pdo,$branch,$productId,$date,(int)$saleType,$selectedBatch));
         }
 
@@ -2993,6 +2960,19 @@ function sale_http(): void {
         if($action==='batches'){
             sale_need('batch_edit');
             $p=sale_id($body['product_ref']??null,'product');$product=sale_product($pdo,$branch,$p);
+            if((string)($body['billing_options']??'')==='1'){
+                if(!sale_batch_column_enabled($branch))json_success('Automatic batch allocation',['batches'=>[]]);
+                $date=sale_date($body['date']??date('Y-m-d'),'invoice date');
+                $type=filter_var($body['sales_type_id']??0,FILTER_VALIDATE_INT);
+                if($type===false || $type<0)sale_fail('Invalid Sales Type.');
+                if(!empty($body['customer_ref'])){
+                    $customer=sale_customer($pdo,$branch,sale_id($body['customer_ref'],'customer'));
+                    if($type===0)$type=(int)$customer['sales_type_id'];
+                    if($type>0 && $type!==(int)$customer['sales_type_id'])sale_need('sales_type_edit');
+                }
+                if($type>0&&!sale_row($pdo,'SELECT id FROM sales_types WHERE id=? AND branch_id=? AND status=1',[$type,$branch]))sale_fail('Sales Type unavailable.');
+                json_success('Available purchase lots',['batches'=>sale_billing_batch_options($pdo,$branch,$product,$date,(int)$type)]);
+            }
             $expiryCondition=(int)($product['track_expiry']??0)===1 ? ' AND expiry_date IS NOT NULL AND expiry_date>=CURDATE()' : '';
             $rows=sale_rows($pdo,'SELECT id,batch_no,expiry_date,stock_qty,mrp,mrp_unit_id FROM product_batches WHERE branch_id=? AND product_id=? AND stock_qty>0'.$expiryCondition.' ORDER BY CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END,expiry_date,id',[$branch,$p]);
             foreach($rows as &$r){$r['ref']=encryptReference('product_batch',(int)$r['id']);unset($r['id']);}unset($r);
@@ -3277,7 +3257,7 @@ function sale_http(): void {
     if($action==='dispatch_confirm')json_success('Selected Final Invoices dispatched.',sale_dispatch_confirm($pdo,$u,$branch,$body));
     if($action==='dispatch_delivery')json_success('Delivery status updated.',sale_dispatch_delivery($pdo,$u,$branch,$body));
     if($action==='dispatch_retry')json_success('Selected invoices re-dispatched.',sale_dispatch_retry($pdo,$u,$branch,$body));
-    if($action==='profit_preview') json_success('Sales profitability estimate',sale_profit_preview($pdo,$u,$branch,$body));
+    if($action==='profit_preview'){sale_permission(ACTION_VIEW);if(!sale_profit_allowed($u,'product-wise-report.php'))sale_fail('Profit information is restricted to Product-wise Report viewers.',403);sale_fail('Use the verified Sales allocation preview for profitability.',409);}
     if($action==='promotion_preview'){
         sale_permission(ACTION_VIEW);
         // A promotion preview is READ-ONLY and may run before Customer selection.
@@ -3327,7 +3307,7 @@ function sale_http(): void {
         }
         $giftCost=null;$giftEstimated=false;
         if($allowProfit){$giftCost=0.;if(count($calc['gift_plans'])!==count($calc['promotion']['gifts']))$giftCost=null;
-          else foreach($calc['gift_plans'] as $giftLine){$gp=sale_allocated_profit($pdo,$branch,$giftLine,$profitDate,$deferredTax);$giftEstimated=$giftEstimated||$gp['estimated'];if($gp['cost']===null){$giftCost=null;break;}$giftCost+=$gp['cost'];}
+          else foreach($calc['gift_plans'] as $giftLine){$gp=sale_allocated_profit($pdo,$branch,$giftLine,$profitDate,$deferredTax);$giftEstimated=$giftEstimated||!$gp['verified'];if($gp['cost']===null){$giftCost=null;break;}$giftCost+=$gp['cost'];}
         }
 
         $offers=[];foreach($calc['promotion']['applications'] as $a)$offers[]=['promotion_type'=>$a['type'],

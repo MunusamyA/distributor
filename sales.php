@@ -341,7 +341,7 @@ $pageTitle = 'Sales Billing';
         /* Visibility only: retain physical cells so existing indexed stock and pricing handlers still work. */
         body.sales-billing-standalone #itemsTable.sales-batch-column-hidden col.sales-col-batch,
         body.sales-billing-standalone #itemsTable.sales-batch-column-hidden thead th:nth-child(3),
-        body.sales-billing-standalone #itemsTable.sales-batch-column-hidden #itemRows tr>td:nth-child(3){display:none!important}
+        body.sales-billing-standalone #itemsTable.sales-batch-column-hidden tbody tr>td:nth-child(3){display:none!important}
         @media screen and (min-width:901px){
             body.sales-billing-standalone #itemsTable.sales-batch-column-hidden{min-width:860px}
             body.sales-billing-standalone #itemsTable.sales-batch-column-hidden col.sales-col-product{width:28%}
@@ -482,12 +482,6 @@ $pageTitle = 'Sales Billing';
                 </div>
                 <span id="salesPromotionStatus" aria-live="polite"></span>
                 <button id="salesRecheckStock" type="button" class="sales-action-btn" hidden>Recheck stock / prices</button>
-                <style>#salesPricingDebug[hidden],#salesPricingDebugPanel[hidden]{display:none!important}</style>
-                <button id="salesPricingDebug" type="button" class="sales-action-btn" hidden>Debug pricing</button>
-                <section id="salesPricingDebugPanel" hidden style="flex:1 1 100%;min-width:0;padding:8px;border:1px solid var(--ui-border);border-radius:6px">
-                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><strong>Sales pricing diagnostic (read-only)</strong><button id="salesPricingDebugCopy" type="button" class="sales-action-btn">Copy result</button></div>
-                    <pre id="salesPricingDebugOutput" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;font-size:12px;margin:8px 0 0"></pre>
-                </section>
             </div>
             <div id="productStatus" class="sales-table-status" aria-live="polite">Search a product to start.</div>
         </section>
@@ -601,18 +595,18 @@ $pageTitle = 'Sales Billing';
     <div class="sales-customer-modal" id="salesProfitModal" role="dialog" aria-modal="true" aria-labelledby="salesProfitTitle" aria-hidden="true" hidden>
       <div class="sales-customer-window" role="document">
         <header class="sales-customer-modal-head">
-          <div><h2 id="salesProfitTitle">Sales Profit Preview</h2><p>Gross profit excludes output GST. Before posting, acquisition cost may be estimated.</p></div>
+          <div><h2 id="salesProfitTitle">Sales Profit Preview</h2><p>Gross profit excludes output GST and uses only verified allocated purchase costs.</p></div>
           <button type="button" class="sales-customer-modal-close" id="salesProfitClose" aria-label="Close profit">&times;</button>
         </header>
         <div class="sales-customer-modal-body">
           <div id="salesProfitMessage" class="muted mb-3" role="status">Select products to calculate the estimate.</div>
           <div class="row row-cols-2 row-cols-md-4 g-2 mb-3">
             <div class="col"><div class="card h-100"><div class="card-body"><div class="kpi-label">Sales Excl. GST</div><div class="kpi-value" id="spSales">—</div></div></div></div>
-            <div class="col"><div class="card h-100"><div class="card-body"><div class="kpi-label">Estimated Cost</div><div class="kpi-value" id="spCost">—</div></div></div></div>
+            <div class="col"><div class="card h-100"><div class="card-body"><div class="kpi-label">Verified Cost</div><div class="kpi-value" id="spCost">—</div></div></div></div>
             <div class="col"><div class="card h-100"><div class="card-body"><div class="kpi-label">Gross Profit</div><div class="kpi-value" id="spProfit">—</div></div></div></div>
             <div class="col"><div class="card h-100"><div class="card-body"><div class="kpi-label">Margin</div><div class="kpi-value" id="spMargin">—</div></div></div></div>
           </div>
-          <div class="table-scroll"><table class="data-table" style="width:100%"><thead><tr><th>Product</th><th>Brand</th><th class="text-end">Sales Excl. GST</th><th class="text-end">Estimated Cost</th><th class="text-end">Profit</th><th>Cost Source</th></tr></thead><tbody id="salesProfitRows"><tr><td colspan="6">No products added.</td></tr></tbody></table></div>
+          <div class="table-scroll"><table class="data-table" style="width:100%"><thead><tr><th>Product</th><th>Brand</th><th class="text-end">Sales Excl. GST</th><th class="text-end">Verified Cost</th><th class="text-end">Profit</th><th>Cost Source</th></tr></thead><tbody id="salesProfitRows"><tr><td colspan="6">No products added.</td></tr></tbody></table></div>
           <p class="small text-secondary mt-2">Live preview is not a posted accounting report. Scheme cashback, complimentary stock, and later returns can change final gross profit. Missing or unverified cost is never treated as zero.</p>
         </div>
         <footer class="sales-customer-modal-foot">
@@ -671,7 +665,6 @@ $pageTitle = 'Sales Billing';
     'use strict';
     const $ = id => document.getElementById(id);
     const pageQuery = new URLSearchParams(window.location.search);
-    const pricingDebugMode = pageQuery.get('pricing_debug') === '1';
     const editingRef = pageQuery.get('ref') || '';
     const fromDispatch = !!editingRef && pageQuery.get('return_to') === 'dispatch';
     const dispatchReturnUrl = () => {
@@ -697,7 +690,7 @@ $pageTitle = 'Sales Billing';
         lines: [], payments: [], creditAvailable: 0, creditVerified: false,
         overdueStatus:null,overdueVerified:false,overdueLoading:false,overdueError:'',overdueRequestId:0,
         productMatches: [], customerMatches: [], nextLineId: 1, nextPaymentId: 1, invoiceRef: null, localDraftId: null, saving: false, permissions: null,
-        batchOptionsByProduct: {}, batchLoadPending: {}, insightCache:new Map(), insightPending:new Map(), editMode:false, editRef:'', editLoaded:false,
+        batchOptionsByProduct: {}, batchOptionsContext: {}, batchLoadPending: {}, insightCache:new Map(), insightPending:new Map(), editMode:false, editRef:'', editLoaded:false,
         overallDiscountTouched: false, overallDiscountOwnerRef: null, discountRequestSerial: 0,
         canCreateCustomer:false,customerOptions:null,customerSaving:false,customerModalFocus:null
     };
@@ -1277,51 +1270,66 @@ $pageTitle = 'Sales Billing';
         renderItems();
         recalculate();
     }
+    function batchSelectionEnabled(){return state.showBatchColumn!==false && (can('batch_edit') || state.editMode);}
+    function batchOptionsContext(){
+        return JSON.stringify([state.editMode,$('invoiceDate').value,selectedPricingType(),String(state.selectedCustomer?.ref||'')]);
+    }
+    function enforceAutomaticBatchMode(line){
+        // Never discard historical invoice allocations; only unsaved selections.
+        if(state.showBatchColumn===false && !line.itemRef && (line.batchRef || line.batch)){
+            line.batchRef='';line.batch='';line.autoRate=true;line.rate=0;
+        }
+    }
     async function loadBatchesForProduct(p, force=false) {
-        if (!p || !Number(p.track_batch) || !p.ref || (!can('batch_edit') && !state.editMode)) return;
-        const key=String(p.ref);
-        if (!force && state.batchOptionsByProduct[key]) return;
-        if (state.batchLoadPending[key]) return state.batchLoadPending[key];
+        if (!p || !p.ref || !batchSelectionEnabled()) return;
+        const key=String(p.ref), context=batchOptionsContext(), pendingKey=JSON.stringify([key,context]);
+        if (!force && state.batchOptionsContext[key]===context) return;
+        if (state.batchLoadPending[pendingKey]) return state.batchLoadPending[pendingKey];
         const request=(async () => {
             try {
-                const response=await App.api('api/sales.php?action='+(state.editMode?'edit_batches':'batches')+'&product_ref='+encodeURIComponent(key));
+                const url='api/sales.php?action='+(state.editMode?'edit_batches':'batches')+'&product_ref='+encodeURIComponent(key)
+                    +(state.editMode?'':'&billing_options=1&date='+encodeURIComponent($('invoiceDate').value)+'&sales_type_id='+encodeURIComponent(String(selectedPricingType()))
+                    +(state.selectedCustomer?.ref?'&customer_ref='+encodeURIComponent(state.selectedCustomer.ref):''));
+                const response=await App.api(url);
                 const rows=response?.data?.batches;
                 if (!Array.isArray(rows)) throw new Error('Invalid batch lookup response.');
-                state.batchOptionsByProduct[key]=rows;
+                if(!batchSelectionEnabled() || batchOptionsContext()!==context)return;
+                state.batchOptionsByProduct[key]=rows;state.batchOptionsContext[key]=context;
                 // Bind old saved drafts by their original batch number, if uniquely found.
                 state.lines.forEach(line => {
                     if (line.product.ref!==key || line.batchRef || !line.batch) return;
                     const found=rows.filter(b=>b.batch_no===line.batch);
                     if(found.length===1) line.batchRef=found[0].ref;
                     else {
-                        line.batch=''; // Never silently post an unavailable legacy batch.
-                        feedback('An old saved batch is unavailable. Select a current batch or Auto (FEFO).','warning');
+                        if(!line.itemRef){line.batch='';line.autoRate=true;line.rate=0;}
+                        feedback('An old saved batch is unavailable. Select an available batch or Auto.','warning');
                     }
                 });
                 renderItems();
             } catch(error) {
-                feedback('Batch lookup failed for '+p.product_name+': '+error.message,'warning');
+                if(batchOptionsContext()===context)feedback('Batch lookup failed for '+p.product_name+': '+error.message,'warning');
             } finally {
-                delete state.batchLoadPending[key];
+                delete state.batchLoadPending[pendingKey];
             }
         })();
-        state.batchLoadPending[key]=request;
+        state.batchLoadPending[pendingKey]=request;
         return request;
     }
     function batchDropdown(line) {
-        const p=line.product;
-        if(!Number(p.track_batch)) return '<span class="sales-placeholder">Auto (purchase stock)</span>';
-        if(!can('batch_edit') && !state.editMode) return '<span class="sales-placeholder">Auto (FEFO)</span>';
-        const rows=state.batchOptionsByProduct[String(p.ref)];
+        const p=line.product,autoLabel=Number(p.track_expiry)===1?'Auto (FEFO)':'Auto (FIFO)';
+        if(!batchSelectionEnabled())return '<span class="sales-placeholder">'+autoLabel+'</span>';
+        const key=String(p.ref),rows=state.batchOptionsContext[key]===batchOptionsContext()?state.batchOptionsByProduct[key]:null;
         if(!rows) return '<select class="sales-table-input" disabled aria-label="Loading batches"><option>Loading batches…</option></select>';
         const selected=line.batchRef || '';
-        let html='<select class="sales-table-input sales-batch-select" data-field="batchRef" data-global-select data-placeholder="Auto (FEFO)" aria-label="Select stock batch">';
-        html+='<option value="">Auto (FEFO)</option>';
+        let html='<select class="sales-table-input sales-batch-select" data-field="batchRef" data-global-select data-placeholder="'+autoLabel+'" aria-label="Select stock batch">';
+        html+='<option value="">'+autoLabel+'</option>';
         for(const b of rows){
             const amount=number(b.stock_qty).toLocaleString('en-IN',{maximumFractionDigits:3});
             const unit=p.secondary_unit_symbol||p.secondary_unit_name||p.primary_unit_symbol||p.primary_unit_name||'qty';
-            const label=String(b.batch_no)+' · '+amount+' '+unit+(b.expiry_date?' · Exp '+b.expiry_date:'');
-            html+='<option value="'+esc(b.ref)+'"'+(selected===b.ref?' selected':'')+'>'+esc(label)+'</option>';
+            const primary=p.primary_unit_symbol||p.base_unit_symbol||p.primary_unit_name||p.base_unit_name||'primary';
+            const rate=b.rate!=null?' · '+rupees(b.rate)+'/'+primary:b.price_status==='missing'?' · Price missing':'';
+            const label=String(b.batch_no)+' · '+amount+' '+unit+rate+(b.expiry_date?' · Exp '+b.expiry_date:'');
+            html+='<option value="'+esc(b.ref)+'"'+(selected===b.ref?' selected':'')+(b.price_status==='missing'&&selected!==b.ref?' disabled':'')+'>'+esc(label)+'</option>';
         }
         if(selected && !rows.some(b=>b.ref===selected)){
             html+='<option selected disabled value="'+esc(selected)+'">Previous batch unavailable — select another</option>';
@@ -1768,7 +1776,7 @@ $pageTitle = 'Sales Billing';
                 (!Number(insight.track_expiry) || (b.expiry_date && b.expiry_date >= $('invoiceDate').value)));
             if(!latestBatch)return; // Out-of-stock/expired new batch may not be billed.
             if(line.batch && line.batch!==latestBatch.batch_no)return; // Keep chosen old batch and its pricing.
-            if(!can('batch_edit'))return; // Cannot force a batch without permission.
+            if(!can('batch_edit') || state.showBatchColumn===false)return; // Cannot force a hidden batch.
         }
         line.mrpChoiceKey=promptKey;
         const productRef=String(line.product.ref);
@@ -1786,6 +1794,7 @@ $pageTitle = 'Sales Billing';
             }else accepted=window.confirm(name+'\n'+detail+'\n\nOK = Use new MRP; Cancel = Keep current Sales rate.');
             if(!accepted || !state.lines.includes(line) || state.editMode || line.product.ref!==productRef)return;
             if(latestBatch){
+                if(state.showBatchColumn===false)return;
                 if(line.batch && line.batch!==latestBatch.batch_no)return;
                 // Recheck the live selection if another handler changed the batch.
                 const batchNow=(state.batchOptionsByProduct[productRef]||[]).find(b=>b.ref===latestBatch.ref && number(b.stock_qty)>0);
@@ -1857,6 +1866,7 @@ $pageTitle = 'Sales Billing';
 
     const expandedSalesRows = new Set();
     function renderItems(){
+        state.lines.forEach(enforceAutomaticBatchMode);
         const liveRowIds=new Set(state.lines.map(line=>Number(line.localId)));
         for(const id of expandedSalesRows)if(!liveRowIds.has(id))expandedSalesRows.delete(id);
         if(state.replaceProductLineId!==null && !state.lines.some(x=>Number(x.localId)===Number(state.replaceProductLineId)))
@@ -1917,6 +1927,7 @@ $pageTitle = 'Sales Billing';
         recalculate();
         // Resolve read-only information asynchronously; do not redraw input fields.
         state.lines.forEach(loadProductInsights);
+        state.lines.forEach(l=>loadBatchesForProduct(l.product));
         if(editing){
             const lineRow=Array.from($('itemRows').querySelectorAll('tr[data-line]'))
                 .find(row=>row.dataset.line===editing.lineId);
@@ -1930,7 +1941,6 @@ $pageTitle = 'Sales Billing';
         }
     }
     function discountAmount(gross,type,value){return round2(Math.min(gross, type===1?gross*validNonnegative(value)/100:validNonnegative(value)));}
-    let lastProfitPreview=null,lastProfitPayload=null;
     let promotionPreview=null, promotionPreviewKey='', promotionRequestKey='', promotionFailedKey='', promotionTimer=null, promotionSeq=0;
     function promoPayload() {
         // Product/Category/Brand/All Products promotions can be previewed as
@@ -1957,49 +1967,12 @@ $pageTitle = 'Sales Billing';
                 sale_tax_type:l.saleTaxType,discount_type:l.discountType,discount_value:l.discountValue}))
         };
     }
-    // Opt-in diagnosis only. The normal App.api flow and invoice posting are unchanged.
-    async function salesDebugRequest(url, body){
-        const target=new URL(url,window.location.href);
-        if(target.origin!==window.location.origin)throw new Error('Invalid diagnostic endpoint');
-        target.searchParams.set('_pricing_debug_nonce',String(Date.now()));
-        const headers={Authorization:'Bearer '+App.getToken(),Accept:'application/json'};
-        const opts={method:body?'POST':'GET',headers,cache:'no-store',credentials:'same-origin',redirect:'error'};
-        if(body){headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}
-        const response=await fetch(target,opts);
-        let data;try{data=await response.json();}catch(e){data={success:false,message:'Non-JSON response; check server routing / PHP logs.'};}
-        return {http_status:response.status,revision:response.headers.get('X-Sales-Pricing-Revision')||null,success:data.success===true,message:data.message||'',data:data.data||null};
-    }
-    async function runSalesPricingDebug(){
-        const button=$('salesPricingDebug'),panel=$('salesPricingDebugPanel'),output=$('salesPricingDebugOutput');
-        panel.hidden=false;button.disabled=true;output.textContent='Running read-only pricing checks…';
-        const report={frontend_revision:'legacy-stock-compatible-debug-20261202',endpoint:new URL('api/sales.php',location.href).origin+new URL('api/sales.php',location.href).pathname,sales_type_id:selectedPricingType(),invoice_date:$('invoiceDate').value,quantity_mode:state.quantityMode,lines:[]};
-        try{
-            if(!state.lines.length||!hasPricingContext())throw new Error('Select customer, product and Sales Type first.');
-            for(const line of state.lines){
-                const qty=effectivePieces(line), base='api/sales.php?product_ref='+encodeURIComponent(line.product.ref)+'&date='+encodeURIComponent($('invoiceDate').value)+'&sales_type_id='+encodeURIComponent(String(selectedPricingType()))+(state.selectedCustomer?.ref?'&customer_ref='+encodeURIComponent(state.selectedCustomer.ref):'')+(line.batchRef?'&batch_ref='+encodeURIComponent(line.batchRef):'');
-                const item={product:line.product.product_name||line.product.name||'Product',requested_stock_qty:qty};
-                report.lines.push(item);
-                try{
-                    const q=await salesDebugRequest(base+'&action=product_insights');
-                    item.initial_quote={http_status:q.http_status,revision:q.revision,success:q.success,message:q.message,stock_qty:q.data?.stock_qty??null,rate_quote:q.data?.rate_quote??null};
-                    const trace=await salesDebugRequest(base+'&action=pricing_debug&stock_qty='+encodeURIComponent(String(qty||0.001)));
-                    item.allocation_trace={http_status:trace.http_status,revision:trace.revision,success:trace.success,message:trace.message,trace:trace.data};
-                }catch(e){item.error=e.message;}
-            }
-            const payload=promoPayload();
-            if(payload){
-                const r=await salesDebugRequest('api/sales.php',payload);
-                report.quantity_preview={http_status:r.http_status,revision:r.revision,success:r.success,message:r.message,allocation_checked:r.data?.allocation_checked??null,items:(r.data?.items||[]).map(x=>({source_index:x.source_index,rate:x.rate,rate_source:x.rate_source,stock_qty:x.stock_qty,allocations:x.allocations}))};
-            }else report.quantity_preview={message:'Enter a positive quantity on all rows.'};
-        }catch(e){report.error=e.message;}
-        finally{output.textContent=JSON.stringify(report,null,2);console.info('Sales pricing diagnostic',report);button.disabled=false;}
-    }
     function schedulePromotionPreview(){
         const payload=promoPayload();
         const key=payload?JSON.stringify(payload):'';
         if(!payload){
             // An older, still-running preview must not restore stale discounts.
-            ++promotionSeq;lastProfitPreview=null;lastProfitPayload=null;
+            ++promotionSeq;
             clearTimeout(promotionTimer);
             promotionPreview=null;promotionPreviewKey='';promotionRequestKey='';promotionFailedKey='';
             $('promotionDiscount').value='0.00';$('salesRecheckStock').hidden=!state.lines.length;$('salesRecheckStock').disabled=false;
@@ -2020,7 +1993,6 @@ $pageTitle = 'Sales Billing';
                 const response=await App.api('api/sales.php',{method:'POST',body:payload});
                 if(seq!==promotionSeq)return;
                 promotionPreview=response.data||{};promotionPreviewKey=key;promotionFailedKey='';
-                lastProfitPreview=promotionPreview;lastProfitPayload=payload;
                 $('promotionDiscount').value=Number(promotionPreview.promotion_discount||0).toFixed(2);
                 const offers=promotionPreview.offers||[];
                 const rewards=promotionPreview.gifts||[];
@@ -2037,7 +2009,7 @@ $pageTitle = 'Sales Billing';
                 recalculate();
             }catch(error){
                 if(seq!==promotionSeq)return;
-                promotionPreview=null;promotionPreviewKey='';promotionFailedKey=key;lastProfitPreview=null;lastProfitPayload=null;
+                promotionPreview=null;promotionPreviewKey='';promotionFailedKey=key;
                 $('salesPromotionStatus').textContent='Stock / pricing check: '+(error.message||'Unable to verify.');
                 recalculate();
             }finally{if(seq===promotionSeq){promotionRequestKey='';$('salesRecheckStock').disabled=false;}}
@@ -2169,6 +2141,7 @@ $pageTitle = 'Sales Billing';
         badge.dataset.status = posted ? 'posted' : (local ? 'draft' : 'pending');
     }
     function recalculate(){
+        state.lines.forEach(enforceAutomaticBatchMode);
         state.lines.forEach(syncInitialPurchaseRate);
         const v=getTotals();
         v.details.forEach(x=>{
@@ -2936,66 +2909,36 @@ $pageTitle = 'Sales Billing';
         }catch(e){feedback('Sales not saved: '+e.message,'error');if(/batch stock or rates changed/i.test(e.message||'')){promotionPreview=null;promotionPreviewKey='';promotionFailedKey='';promotionRequestKey='';recalculate();}}
         finally{state.saving=false;if(!$('saveDraft').dataset.posted){$('saveDraft').disabled=false;$('postOnly').disabled=false;$('savePrint').disabled=false;}syncCreditDaysGate();}
     }
-    // Profit changes immediately on a rate edit, then server preview replaces the
-    // pending estimate. Never reuse costs when customer, product, quantity, batch,
-    // document date or other allocation inputs change. Never use this for posting.
+    // Never display stale or estimated profit while the current server allocation is pending.
     let salesMarginAllowed=false;
-    function profitRateKey(payload){
-        return JSON.stringify({...payload,items:payload.items.map(({rate,batch_pricing,...rest})=>rest)});
-    }
-    function pendingRateProfit(payload,previous,old){
-        if(!payload||!previous||!old||profitRateKey(payload)!==profitRateKey(old)||payload.edit_ref)return null;
-        if(payload.items.some((r,i)=>r.batch_pricing==='auto'&&(old.items[i].batch_pricing!=='auto'||Number(r.rate)!==Number(old.items[i].rate))))return null;
-        const rows=payload.items.map((item,i)=>{
-            const oldRows=(previous.items||[]).filter(r=>Number(r.source_index)===i),line=state.lines[i];
-            if(!oldRows.length||!line)return null;
-            const qty=effectivePieces(line),conv=number(line.product.secondary_conversion)||1;
-            const gross=item.batch_pricing==='manual'?round2(qty/conv*number(item.rate)):round2(oldRows.reduce((a,r)=>a+number(r.gross),0));
-            const discount=discountAmount(gross,line.discountType,line.discountValue),base=round2(gross-discount);
-            const known=oldRows.every(r=>r.profit_detail?.cost!=null),cost=known?round2(oldRows.reduce((a,r)=>a+number(r.profit_detail.cost),0)):null;
-            const promo=round2(Math.min(base,oldRows.reduce((a,r)=>a+number(r.promotion_discount),0)));
-            return {source_index:i,base,promo,allocations:oldRows.flatMap(r=>r.allocations||[]),profit_detail:{cost,estimated:true,cost_source:'Previous allocation; rate change pending verification'}};
-        });
-        if(rows.some(r=>!r))return null;
-        const eligible=round2(rows.reduce((a,r)=>a+r.base-r.promo,0));
-        const overall=discountAmount(eligible,Number(payload.overall_discount_type),payload.overall_discount_value);let assigned=0;
-        rows.forEach((r,i)=>{
-            const line=state.lines[i],share=i===rows.length-1?round2(overall-assigned):eligible>0?round2(overall*(r.base-r.promo)/eligible):0;assigned+=share;
-            const net=Math.max(0,round2(r.base-r.promo-share)),gst=payload.tax_mode?Math.max(0,number(line.product.gst_rate)):0;
-            r.taxable=round2(net/(Number(line.saleTaxType)===1?1+gst/100:1));
-            r.profit_detail.net=r.taxable;r.profit_detail.profit=r.profit_detail.cost===null?null:round2(r.taxable-r.profit_detail.cost);
-        });
-        return {items:rows,gift_cost:previous.gift_cost,gift_estimated:true,rate_pending:true};
-    }
-    function currentProfitPreview(){return verifiedBatchPreview()||pendingRateProfit(promoPayload(),lastProfitPreview,lastProfitPayload);}
+    function currentProfitPreview(){return verifiedBatchPreview();}
     function profitNet(r){return number(r.profit_detail?.net??r.taxable);}
+    function verifiedProfitRow(r){const d=r.profit_detail;return d?.verified===true&&d.estimated!==true&&d.cost!=null&&d.net!=null&&Number.isFinite(Number(d.cost))&&Number.isFinite(Number(d.net));}
     function paintSalesMargins(){
         if(!salesMarginAllowed)return;
         const preview=currentProfitPreview();
         document.querySelectorAll('#itemRows [data-line-margin]').forEach(el=>{
             const index=state.lines.findIndex(l=>String(l.localId)===el.dataset.lineMargin);
             const rows=(preview?.items||[]).filter(r=>Number(r.source_index)===index);
-            const known=rows.length>0&&rows.every(r=>r.profit_detail?.cost!=null);
-            const estimated=Boolean(preview?.rate_pending||rows.some(r=>r.profit_detail?.estimated));
+            const known=rows.length>0&&rows.every(verifiedProfitRow);
             const net=rows.reduce((sum,r)=>sum+profitNet(r),0),cost=rows.reduce((sum,r)=>sum+number(r.profit_detail?.cost),0);
             const profit=round2(net-cost),margin=known&&net>0?profit/net*100:null;
-            el.textContent=margin===null?'—':(estimated?'~':'')+margin.toFixed(2)+'%';
-            el.title=known?(estimated?'Estimated / pending verification. ':'')+'Actual markup: '+(cost>0?(profit/cost*100).toFixed(2)+'%':'—')+' · Gross profit: '+rupees(profit)+' · '+[...new Set(rows.map(r=>r.profit_detail?.cost_source).filter(Boolean))].join('; '):'Awaiting allocation or purchase cost unavailable';
+            el.textContent=margin===null?'—':margin.toFixed(2)+'%';
+            el.title=known?'Actual markup: '+(cost>0?(profit/cost*100).toFixed(2)+'%':'—')+' · Gross profit: '+rupees(profit)+' · '+[...new Set(rows.map(r=>r.profit_detail?.cost_source).filter(Boolean))].join('; '):'Awaiting verified allocation and purchase cost';
             el.dataset.marginState=margin===null?'':profit>0?'profit':profit<0?'loss':'zero';
         });
         if(!$('salesProfitModal').hidden)paintLiveProfit(preview);
     }
     function paintLiveProfit(preview){
         const rows=preview?.items||[];const total=rows.reduce((sum,r)=>sum+profitNet(r),0);
-        const known=rows.length&&rows.every(r=>r.profit_detail?.cost!=null)&&preview.gift_cost!=null;
-        const estimated=Boolean(preview?.rate_pending||preview?.gift_estimated||rows.some(r=>r.profit_detail?.estimated));
+        const known=rows.length>0&&rows.every(verifiedProfitRow)&&preview.gift_cost!=null&&preview.gift_estimated!==true;
         const cost=known?round2(rows.reduce((sum,r)=>sum+number(r.profit_detail.cost),0)+number(preview.gift_cost)):null;
         const profit=known?round2(total-cost):null;
-        $('spSales').textContent=preview?salesProfitMoney(total):'—';$('spCost').textContent=salesProfitMoney(cost);$('spProfit').textContent=salesProfitMoney(profit);
-        $('spMargin').textContent=known&&total>0?(estimated?'~':'')+(profit/total*100).toFixed(2)+'%':'—';
-        $('salesProfitMessage').textContent=!preview?'Waiting for stock and pricing verification…':!known?'Some acquisition costs are unavailable; total profit and margin are withheld.':preview.rate_pending?'Live estimate while verifying the new selling rate, promotions and stock.':estimated?'~ Estimated profit: some costs or allocation are not verified. Excludes statutory GST.':'Allocated batch cost; includes verified promotional free stock. Excludes statutory GST.';
-        $('salesProfitRows').innerHTML=rows.map(r=>{const l=state.lines[Number(r.source_index)],d=r.profit_detail||{},b=(r.allocations||[]).map(a=>a.batch_no+' × '+a.qty).join(', ');return '<tr><td>'+esc(l?.product.product_name||'Product')+(state.showBatchColumn!==false&&b?'<br><small>'+esc(b)+'</small>':'')+'</td><td>'+esc(l?.product.brand_name||'—')+'</td><td class="text-end">'+esc(salesProfitMoney(profitNet(r)))+'</td><td class="text-end">'+esc(salesProfitMoney(d.cost))+'</td><td class="text-end">'+esc(salesProfitMoney(d.profit))+'</td><td>'+esc(d.cost!=null?(d.estimated?'Estimate: ':'')+(d.cost_source||'Allocated purchase cost'):'Unverified')+'</td></tr>';}).join('')||'<tr><td colspan="6">No verified allocation.</td></tr>';
-        if(preview?.gift_cost>0)$('salesProfitRows').insertAdjacentHTML('beforeend','<tr><td colspan="3">Promotional free stock</td><td class="text-end">'+esc(salesProfitMoney(preview.gift_cost))+'</td><td class="text-end">'+esc(salesProfitMoney(-preview.gift_cost))+'</td><td>'+ (preview.gift_estimated?'Estimated cost':'Allocated purchase cost')+'</td></tr>');
+        $('spSales').textContent=preview&&!preview.tax_preview_deferred?salesProfitMoney(total):'—';$('spCost').textContent=salesProfitMoney(cost);$('spProfit').textContent=salesProfitMoney(profit);
+        $('spMargin').textContent=known&&total>0?(profit/total*100).toFixed(2)+'%':'—';
+        $('salesProfitMessage').textContent=!preview?'Waiting for stock and pricing verification…':!known?'Acquisition cost or allocation is unverified; profit and margin are withheld.':'Verified allocated purchase costs, including promotional free stock. Excludes statutory GST.';
+        $('salesProfitRows').innerHTML=rows.map(r=>{const l=state.lines[Number(r.source_index)],d=r.profit_detail||{},valid=verifiedProfitRow(r),b=(r.allocations||[]).map(a=>a.batch_no+' × '+a.qty).join(', ');return '<tr><td>'+esc(l?.product.product_name||'Product')+(state.showBatchColumn!==false&&b?'<br><small>'+esc(b)+'</small>':'')+'</td><td>'+esc(l?.product.brand_name||'—')+'</td><td class="text-end">'+esc(salesProfitMoney(preview.tax_preview_deferred?null:profitNet(r)))+'</td><td class="text-end">'+esc(salesProfitMoney(valid?d.cost:null))+'</td><td class="text-end">'+esc(salesProfitMoney(valid?d.profit:null))+'</td><td>'+esc(valid?(d.cost_source||'Verified purchase cost'):'Unverified')+'</td></tr>';}).join('')||'<tr><td colspan="6">No verified allocation.</td></tr>';
+        if(preview?.gift_cost>0&&preview.gift_estimated!==true)$('salesProfitRows').insertAdjacentHTML('beforeend','<tr><td colspan="3">Promotional free stock</td><td class="text-end">'+esc(salesProfitMoney(preview.gift_cost))+'</td><td class="text-end">'+esc(salesProfitMoney(-preview.gift_cost))+'</td><td>Verified purchase cost</td></tr>');
     }
     async function initializeSalesProfitAccess(){
         try {
@@ -3100,12 +3043,7 @@ $pageTitle = 'Sales Billing';
                 event.preventDefault();event.stopPropagation();cancelProductReplacement();
             }
         });
-        if(pricingDebugMode){
-            $('salesPricingDebug').hidden=false;
-            $('salesPricingDebug').addEventListener('click',runSalesPricingDebug);
-            $('salesPricingDebugCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('salesPricingDebugOutput').textContent);$('salesPricingDebugCopy').textContent='Copied';}catch(e){feedback('Select and copy the diagnostic text manually.','warning');}});
-        }
-        $('salesRecheckStock').addEventListener('click',()=>{if(state.saving||$('postOnly').dataset.posted)return;state.insightCache.clear();state.insightPending.clear();state.lines.forEach(l=>delete l.rateQuoteErrorKey);++promotionSeq;clearTimeout(promotionTimer);lastProfitPreview=null;lastProfitPayload=null;promotionPreview=null;promotionPreviewKey='';promotionFailedKey='';promotionRequestKey='';recalculate();state.lines.forEach(loadProductInsights);});
+        $('salesRecheckStock').addEventListener('click',()=>{if(state.saving||$('postOnly').dataset.posted)return;state.insightCache.clear();state.insightPending.clear();state.lines.forEach(l=>delete l.rateQuoteErrorKey);++promotionSeq;clearTimeout(promotionTimer);promotionPreview=null;promotionPreviewKey='';promotionFailedKey='';promotionRequestKey='';recalculate();state.lines.forEach(loadProductInsights);state.lines.forEach(l=>loadBatchesForProduct(l.product,true));});
         $('itemsTable').addEventListener('click',event=>{
             const auto=event.target.closest('[data-auto-price]');if(auto){const line=state.lines.find(l=>l.localId===Number(auto.dataset.autoPrice));if(line&&!state.editMode&&can('rate_edit')){line.autoRate=true;line.rate=0;recalculate();}return;}
             const options=event.target.closest('[data-row-options]');
@@ -3152,7 +3090,7 @@ $pageTitle = 'Sales Billing';
         });
         $('itemsTable').addEventListener('change',e=>{
             if(e.target.dataset.field==='batchRef'){
-                if(!can('batch_edit')) return;
+                if(!can('batch_edit') || state.showBatchColumn===false) return;
                 const tr=e.target.closest('[data-line]');
                 const line=tr&&state.lines.find(x=>x.localId===Number(tr.dataset.line));
                 if(!line)return;
@@ -3161,6 +3099,7 @@ $pageTitle = 'Sales Billing';
                 const batch=choices.find(b=>b.ref===selected);
                 line.batchRef=batch?batch.ref:'';
                 line.batch=batch?batch.batch_no:'';
+                if(!line.itemRef){line.autoRate=true;line.rate=0;line.mrpChoiceKey=null;state.insightCache.delete(insightKey(line));state.insightPending.delete(insightKey(line));}
                 recalculate();loadProductInsights(line);
                 const detail=state.insightCache.get(insightKey(line));
                 if(detail)askToUseLatestMrp(line,detail);
@@ -3209,7 +3148,7 @@ $pageTitle = 'Sales Billing';
             $(id).addEventListener('change',mark);
         });
         ['salesCouponCode','invoiceDate'].forEach(id=>$(id).addEventListener('input',recalculate));
-        $('invoiceDate').addEventListener('change',()=>state.lines.forEach(loadProductInsights));
+        $('invoiceDate').addEventListener('change',()=>{state.lines.forEach(loadProductInsights);renderItems();});
         $('creditApplied').addEventListener('input',()=>{autoApplyCustomerCredit=false;recalculate();});
         const setRounding=enabled=>{
             state.roundingEnabled=enabled;
