@@ -692,29 +692,34 @@ function sale_batch_has_prices(PDO $pdo,int $branch,int $pid,int $type): bool {
     // Any saved Sales Type snapshot marks the product as purchase-priced.
     return (bool)sale_row($pdo,'SELECT id FROM product_batch_sales_prices WHERE branch_id=? AND product_id=? LIMIT 1',[$branch,$pid]);
 }
-/** A purchase receipt is not an opening balance. Missing snapshots must be
- * repaired explicitly; the current Product Master is not historical evidence. */
+/** Detect receipt history for automatic stock allocation, including older stock. */
 function sale_has_purchase_history(PDO $pdo,int $branch,int $pid): bool {
     return (bool)sale_row($pdo,'SELECT pi.id FROM purchase_items pi JOIN purchases pu ON pu.id=pi.purchase_id AND pu.branch_id=? AND pu.status=1 WHERE pi.product_id=? LIMIT 1',[$branch,$pid])
         || (bool)sale_row($pdo,"SELECT st.id FROM stock_transactions st WHERE st.branch_id=? AND st.product_id=? AND st.reference_type='purchase' AND st.qty_in>0 LIMIT 1",[$branch,$pid]);
 }
+/** Backward compatibility: old receipts have NULL receipt MRP unit after the
+ * schema migration. The updated Purchase API saves a non-NULL MRP unit and
+ * separate lot for every new receipt. Any existing snapshot also marks a lot
+ * as purchase-priced. Missing Sales Type rates on these lots must NOT fall
+ * back to Product Master. Old stock keeps its configured master rate; this
+ * is a current selling rate, not a fabricated historical receipt price. */
 function sale_missing_purchase_price_reason(PDO $pdo,int $branch,array $p,?int $batch): ?string {
     $pid=(int)$p['id'];
     if($batch!==null){
-        $receipt=sale_row($pdo,'SELECT pu.purchase_no,b.batch_no FROM product_batches b JOIN purchase_items pi ON pi.product_id=b.product_id AND pi.batch_no=b.batch_no COLLATE utf8mb4_unicode_ci AND pi.expiry_date <=> b.expiry_date JOIN purchases pu ON pu.id=pi.purchase_id AND pu.branch_id=b.branch_id AND pu.status=1 WHERE b.branch_id=? AND b.product_id=? AND b.id=? ORDER BY pu.id DESC LIMIT 1',[$branch,$pid,$batch]);
+        $snapshot=sale_row($pdo,'SELECT id FROM product_batch_sales_prices WHERE branch_id=? AND product_id=? AND batch_id=? LIMIT 1',[$branch,$pid,$batch]);
+        if($snapshot)return 'Purchased stock lot has no saved selling price for the selected Sales Type. Review its original purchase before billing.';
+        $receipt=sale_row($pdo,'SELECT pu.purchase_no,b.batch_no FROM product_batches b JOIN purchase_items pi ON pi.product_id=b.product_id AND pi.batch_no=b.batch_no COLLATE utf8mb4_unicode_ci AND pi.expiry_date <=> b.expiry_date JOIN purchases pu ON pu.id=pi.purchase_id AND pu.branch_id=b.branch_id AND pu.status=1 WHERE b.branch_id=? AND b.product_id=? AND b.id=? AND pi.mrp_unit_id IS NOT NULL ORDER BY pu.id DESC LIMIT 1',[$branch,$pid,$batch]);
         if($receipt)return 'Purchase '.$receipt['purchase_no'].' / '.$receipt['batch_no'].' has no saved selling price for the selected Sales Type. Open that purchase, enter and apply its selling price, then save it.';
-        $receipt=sale_row($pdo,"SELECT st.id FROM stock_transactions st WHERE st.branch_id=? AND st.product_id=? AND st.batch_id=? AND st.reference_type='purchase' AND st.qty_in>0 LIMIT 1",[$branch,$pid,$batch]);
-        if($receipt || sale_row($pdo,'SELECT id FROM product_batch_sales_prices WHERE branch_id=? AND product_id=? AND batch_id=? LIMIT 1',[$branch,$pid,$batch]))return 'Purchased stock lot has no saved selling price for the selected Sales Type. Verify its original purchase before billing.';
+        $lot=sale_row($pdo,'SELECT id FROM product_batches WHERE branch_id=? AND product_id=? AND id=? AND mrp_unit_id IS NOT NULL',[$branch,$pid,$batch]);
+        if($lot)return 'Purchased stock lot has no saved selling price for the selected Sales Type. Verify its original purchase before billing.';
+        // No upgraded receipt marker or snapshot: legacy batch / opening lot.
         return null;
     }
-    // Pre-migration stock may be pooled without receipt IDs. Do not invent
-    // historic prices or attach the newest purchase price to older stock.
-    $legacy=sale_row($pdo,"SELECT pi.id FROM purchase_items pi JOIN purchases pu ON pu.id=pi.purchase_id AND pu.branch_id=? AND pu.status=1 WHERE pi.product_id=? AND (pi.batch_no IS NULL OR TRIM(pi.batch_no)='') LIMIT 1",[$branch,$pid]);
-    if(!$legacy)$legacy=sale_row($pdo,"SELECT st.id FROM stock_transactions st WHERE st.branch_id=? AND st.product_id=? AND st.batch_id IS NULL AND st.reference_type='purchase' AND st.qty_in>0 LIMIT 1",[$branch,$pid]);
-    if(!$legacy)return null;
-    $pool=sale_row($pdo,'SELECT COALESCE(SUM(qty_in-qty_out),0) qty FROM stock_transactions WHERE branch_id=? AND product_id=? AND batch_id IS NULL',[$branch,$pid]);
-    $opening=max(0.,sale_opening_stock($pdo,$branch,$pid));
-    if((float)($pool['qty']??0)>$opening+.0005)return 'Legacy purchased stock has no separate receipt pricing. Reconcile its original purchase and remaining stock before billing; Product Master is not a purchase price.';
+    // Pre-migration receipts can be pooled with opening stock (batch_id NULL).
+    // Do not force historical purchases to be edited or generate new stock.
+    // A receipt written using the upgraded schema must have a separate lot.
+    $receipt=sale_row($pdo,"SELECT pu.purchase_no FROM purchase_items pi JOIN purchases pu ON pu.id=pi.purchase_id AND pu.branch_id=? AND pu.status=1 WHERE pi.product_id=? AND pi.mrp_unit_id IS NOT NULL AND (pi.batch_no IS NULL OR TRIM(pi.batch_no)='') LIMIT 1",[$branch,$pid]);
+    if($receipt)return 'Purchase '.$receipt['purchase_no'].' has no separate receipt lot. Verify its saved selling prices before billing.';
     return null;
 }
 function sale_batch_primary_price(PDO $pdo,int $branch,array $p,?int $batch,int $type,?bool &$savedSnapshot=null,bool $strictPurchase=false): float {
@@ -728,7 +733,7 @@ function sale_batch_primary_price(PDO $pdo,int $branch,array $p,?int $batch,int 
         $unit=(int)$r['pricing_unit_id'];if(!in_array($unit,array_filter([$primary,$secondary]),true)||$conv<=0)sale_fail('Invalid saved batch pricing unit.',409);
         $rate=sale_money((float)$r['sale_price']*($unit===$secondary?$conv:1));
     }else{
-        // Only genuine opening/other non-receipt stock may use a master fallback.
+        // Opening and pre-migration receipt stock use the configured master rate.
         if($strictPurchase && ($reason=sale_missing_purchase_price_reason($pdo,$branch,$p,$batch))!==null) sale_fail($p['product_name'].': '.$reason,409);
         $rate=sale_default_primary_rate($pdo,$branch,$type,$p);
     }

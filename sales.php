@@ -2146,15 +2146,15 @@ $pageTitle = 'Sales Billing';
                 if(moves.length)allocation.title='Selected quantity / usable quantity before this allocation';
                 if(rows.length){const unit=baseUnit;
                     const rateUnit=x.line.product.base_unit_symbol||x.line.product.primary_unit_symbol||x.line.product.base_unit_name||x.line.product.primary_unit_name||'primary unit';
-                    hint.textContent=rows.map(r=>formatQty(r.stock_qty)+' '+unit+' @ '+rupees(r.rate)+' / '+rateUnit+' = '+rupees(r.line_total??r.gross)+' · '+(r.rate_source==='purchase'?'Purchase price':r.rate_source==='mixed'?'Purchase + opening stock':r.rate_source==='legacy_master'?'Opening / legacy master rate':'Saved rate')).join('\n');
+                    hint.textContent=rows.map(r=>formatQty(r.stock_qty)+' '+unit+' @ '+rupees(r.rate)+' / '+rateUnit+' = '+rupees(r.line_total??r.gross)+' · '+(r.rate_source==='purchase'?'Purchase price':r.rate_source==='mixed'?'Purchase + legacy stock':r.rate_source==='legacy_master'?'Legacy stock · Product Master rate':'Saved rate')).join('\n');
                     if(rows.length>1&&el){el.title='Separate saved price lines: '+rows.map(r=>rupees(r.line_total??r.gross)).join(' + ');}
                     if(x.line.autoRate){const display=Number(rows[0].rate).toFixed(2);if(rateInput.value!==display)rateInput.value=display;rateInput.title=rows.length>1?'Multiple rates — see price groups below':'Allocated stock selling rate';}
                 }else{
                     const pending=needsPurchaseQuote(x.line),info=pending?state.insightCache.get(insightKey(x.line)):null;
                     const rateUnit=x.line.product.base_unit_symbol||x.line.product.primary_unit_symbol||x.line.product.base_unit_name||x.line.product.primary_unit_name||'primary unit';
                     hint.textContent=x.line.autoRate!==false&&!x.line.itemRef&&!hasPricingContext()?awaitingSalesType():quote?.source==='missing'?(quote.message||'Purchase selling price missing. Review original purchase.'):
-                        allRows.length===1?(allRows[0].rate_source==='purchase'?'Purchase price':quote?.source==='legacy_master'?'Opening / legacy · Product Master fallback':'Sales rate'):
-                        quote?(quote.source==='purchase'?'Purchase price':'Opening / legacy · Product Master fallback')+' / '+rateUnit:
+                        allRows.length===1?(allRows[0].rate_source==='purchase'?'Purchase price':(allRows[0].rate_source==='legacy_master'||quote?.source==='legacy_master')?'Legacy stock · Product Master rate':'Sales rate'):
+                        quote?(quote.source==='purchase'?'Purchase price':'Legacy stock · Product Master rate')+' / '+rateUnit:
                         pending?(info?'No eligible stock for this date / batch':x.line.rateQuoteErrorKey===insightKey(x.line)?'Purchase price check failed · Recheck stock / prices':'Checking purchase price…'):'';
                     if(x.line.autoRate){
                         const confirmed=quote?.source==='missing'?0:allRows.length===1?number(allRows[0].rate):number(x.line.rate);
