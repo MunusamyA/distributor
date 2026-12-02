@@ -337,7 +337,23 @@ $pageTitle = 'Sales Billing';
           body.sales-billing-standalone #lineDispatchPayment .sales-dispatch-payment-grid :is(input,select){min-width:0;max-width:100%;height:40px;font-size:13px}
         }
         @media print{.sales-detail-label,.sales-row-options,.sales-optional-toggle{display:none!important}}
-    </style>
+    
+        /* Visibility only: retain physical cells so existing indexed stock and pricing handlers still work. */
+        body.sales-billing-standalone #itemsTable.sales-batch-column-hidden col.sales-col-batch,
+        body.sales-billing-standalone #itemsTable.sales-batch-column-hidden thead th:nth-child(3),
+        body.sales-billing-standalone #itemsTable.sales-batch-column-hidden #itemRows tr>td:nth-child(3){display:none!important}
+        @media screen and (min-width:901px){
+            body.sales-billing-standalone #itemsTable.sales-batch-column-hidden{min-width:860px}
+            body.sales-billing-standalone #itemsTable.sales-batch-column-hidden col.sales-col-product{width:28%}
+            body.sales-billing-standalone #itemsTable.sales-batch-column-hidden.sales-margin-visible col.sales-col-product{width:22%}
+            body.sales-billing-standalone #itemsTable.sales-batch-column-hidden.sales-gst-column-hidden col.sales-col-product{width:31%}
+            body.sales-billing-standalone #itemsTable.sales-batch-column-hidden.sales-margin-visible.sales-gst-column-hidden col.sales-col-product{width:25%}
+        }
+        @media screen and (max-width:900px){
+            body.sales-billing-standalone #itemsTable.sales-batch-column-hidden #itemRows tr.sales-row-expanded>td:nth-child(6){grid-row:4}
+            body.sales-billing-standalone #itemsTable.sales-batch-column-hidden:not(.sales-gst-column-hidden) #itemRows tr.sales-row-expanded>td:nth-child(7){grid-row:4}
+        }
+</style>
 </head>
 <body class="sales-billing-standalone">
 <div class="sales-page" id="salesPage">
@@ -751,6 +767,8 @@ $pageTitle = 'Sales Billing';
             // This setting never changes taxMode, rate snapshots or the invoice payload.
             state.gstColumnMode = result?.data?.gst_column_mode === 'off' ? 'off' : 'on';
             $('itemsTable').classList.toggle('sales-gst-column-hidden', state.gstColumnMode === 'off');
+            state.showBatchColumn = result?.data?.show_batch_column !== 'off';
+            $('itemsTable').classList.toggle('sales-batch-column-hidden', !state.showBatchColumn);
             refreshRights();
             initializeSalesProfitAccess();
             $('salesMain').hidden = false;
@@ -1706,7 +1724,7 @@ $pageTitle = 'Sales Billing';
         if(purchase){
             const formatted=/^\d{4}-\d{2}-\d{2}$/.test(purchase.date)
                 ?purchase.date.slice(8)+'-'+purchase.date.slice(5,7)+'-'+purchase.date.slice(0,4):purchase.date;
-            html+=' <span title="'+esc('Latest posted purchase '+purchase.number+(purchase.batch?' · Batch '+purchase.batch:''))+'">Last Buy '+esc(formatted)+'</span>';
+            html+=' <span title="'+esc('Latest posted purchase '+purchase.number+(state.showBatchColumn!==false&&purchase.batch?' · Batch '+purchase.batch:''))+'">Last Buy '+esc(formatted)+'</span>';
             if(number(purchase.mrp)>0){
                 html+=' <span class="'+(purchase.mrp_changed?'insight-mrp':'')+'" title="Latest purchase MRP; approval is required and batch must match before using it as a Sales rate">MRP '+esc(rupees(purchase.mrp)+(purchase.mrp_unit_label?' / '+purchase.mrp_unit_label:'')+(purchase.mrp_unit_legacy?' (unit assumed)':''))+(purchase.mrp_changed?' (was '+esc(rupees(purchase.previous_mrp))+')':'')+'</span>';
             }
@@ -1877,7 +1895,7 @@ $pageTitle = 'Sales Billing';
                 </div></td>
                 <td data-mobile-label="Amount" class="sales-align-right sales-amount" data-line-total="${line.localId}">₹0.00</td>
                 <td data-mobile-label="Margin" class="sales-margin-column sales-margin-cell" data-line-margin="${line.localId}">—</td>
-                <td class="sales-row-action"><button type="button" class="sales-row-options" data-row-options="${line.localId}" aria-expanded="${expanded?'true':'false'}" aria-label="Product options for item ${index+1}" title="Batch, discount, GST and product details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="var(--ui-surface)"/><circle cx="15" cy="12" r="2" fill="var(--ui-surface)"/><circle cx="10" cy="17" r="2" fill="var(--ui-surface)"/></svg></button>${can('remove_product') ? `<button type="button" class="sales-remove-row" data-remove-line="${line.localId}" aria-label="Remove item ${index+1}">🗑</button>` : ''}</td>
+                <td class="sales-row-action"><button type="button" class="sales-row-options" data-row-options="${line.localId}" aria-expanded="${expanded?'true':'false'}" aria-label="Product options for item ${index+1}" title="Product details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="var(--ui-surface)"/><circle cx="15" cy="12" r="2" fill="var(--ui-surface)"/><circle cx="10" cy="17" r="2" fill="var(--ui-surface)"/></svg></button>${can('remove_product') ? `<button type="button" class="sales-remove-row" data-remove-line="${line.localId}" aria-label="Remove item ${index+1}">🗑</button>` : ''}</td>
             </tr>`;
         }).join('');
         document.querySelectorAll('#itemRows select[data-global-select]').forEach(el=>{
@@ -2932,7 +2950,7 @@ $pageTitle = 'Sales Billing';
         $('spSales').textContent=preview?salesProfitMoney(total):'—';$('spCost').textContent=salesProfitMoney(cost);$('spProfit').textContent=salesProfitMoney(profit);
         $('spMargin').textContent=known&&total>0?(estimated?'~':'')+(profit/total*100).toFixed(2)+'%':'—';
         $('salesProfitMessage').textContent=!preview?'Waiting for stock and pricing verification…':!known?'Some acquisition costs are unavailable; total profit and margin are withheld.':preview.rate_pending?'Live estimate while verifying the new selling rate, promotions and stock.':estimated?'~ Estimated profit: some costs or allocation are not verified. Excludes statutory GST.':'Allocated batch cost; includes verified promotional free stock. Excludes statutory GST.';
-        $('salesProfitRows').innerHTML=rows.map(r=>{const l=state.lines[Number(r.source_index)],d=r.profit_detail||{},b=(r.allocations||[]).map(a=>a.batch_no+' × '+a.qty).join(', ');return '<tr><td>'+esc(l?.product.product_name||'Product')+'<br><small>'+esc(b)+'</small></td><td>'+esc(l?.product.brand_name||'—')+'</td><td class="text-end">'+esc(salesProfitMoney(profitNet(r)))+'</td><td class="text-end">'+esc(salesProfitMoney(d.cost))+'</td><td class="text-end">'+esc(salesProfitMoney(d.profit))+'</td><td>'+esc(d.cost!=null?(d.estimated?'Estimate: ':'')+(d.cost_source||'Allocated purchase cost'):'Unverified')+'</td></tr>';}).join('')||'<tr><td colspan="6">No verified allocation.</td></tr>';
+        $('salesProfitRows').innerHTML=rows.map(r=>{const l=state.lines[Number(r.source_index)],d=r.profit_detail||{},b=(r.allocations||[]).map(a=>a.batch_no+' × '+a.qty).join(', ');return '<tr><td>'+esc(l?.product.product_name||'Product')+(state.showBatchColumn!==false&&b?'<br><small>'+esc(b)+'</small>':'')+'</td><td>'+esc(l?.product.brand_name||'—')+'</td><td class="text-end">'+esc(salesProfitMoney(profitNet(r)))+'</td><td class="text-end">'+esc(salesProfitMoney(d.cost))+'</td><td class="text-end">'+esc(salesProfitMoney(d.profit))+'</td><td>'+esc(d.cost!=null?(d.estimated?'Estimate: ':'')+(d.cost_source||'Allocated purchase cost'):'Unverified')+'</td></tr>';}).join('')||'<tr><td colspan="6">No verified allocation.</td></tr>';
         if(preview?.gift_cost>0)$('salesProfitRows').insertAdjacentHTML('beforeend','<tr><td colspan="3">Promotional free stock</td><td class="text-end">'+esc(salesProfitMoney(preview.gift_cost))+'</td><td class="text-end">'+esc(salesProfitMoney(-preview.gift_cost))+'</td><td>'+ (preview.gift_estimated?'Estimated cost':'Allocated purchase cost')+'</td></tr>');
     }
     async function initializeSalesProfitAccess(){
