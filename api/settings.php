@@ -1036,6 +1036,7 @@ function settings_quantity_load(array $access, $branchId): array
         'mode' => strtolower((string) $value) === 'off' ? 'off' : 'on',
         'gst_column_mode' => strtolower((string) $gstColumn) === 'off' ? 'off' : 'on',
         'show_batch_column' => strtolower((string)$batchColumn) === 'off' ? 'off' : 'on',
+        'show_expiry_column' => strtolower((string)app_setting('show_expiry_column', 'on', $branchId)) === 'off' ? 'off' : 'on',
         'purchase_hsn_tax_column_mode' => strtolower((string) $purchaseHsnColumn) === 'off' ? 'off' : 'on',
         'branch_id' => $branchId,
         'can_manage' => settings_has_action($access, ACTION_MANAGE_APP_SETTINGS),
@@ -1059,6 +1060,11 @@ function settings_quantity_save(array $user, $branchId, array $data): array
     $batchMode = $saveBatchColumn ? strtolower(trim((string)$data['show_batch_column'])) : null;
     if ($saveBatchColumn && !in_array($batchMode, ['on','off'], true)) {
         json_error('Select ON or OFF for Batch Column.', 422);
+    }
+    $saveExpiryColumn = array_key_exists('show_expiry_column', $data);
+    $expiryMode = $saveExpiryColumn ? strtolower(trim((string)$data['show_expiry_column'])) : null;
+    if ($saveExpiryColumn && !in_array($expiryMode, ['on','off'], true)) {
+        json_error('Select ON or OFF for Expiry Column.', 422);
     }
     // Optional for compatibility with existing Settings clients.
     $savePurchaseHsn = array_key_exists('purchase_hsn_tax_column_mode', $data);
@@ -1087,6 +1093,11 @@ function settings_quantity_save(array $user, $branchId, array $data): array
                 'Batch display only: ON=visible; OFF=hidden. Stock and pricing remain active.',
                 (int)$user['id'], $branchId);
         }
+        if ($saveExpiryColumn) {
+            save_app_setting('show_expiry_column', $expiryMode,
+                'Purchase expiry column: ON=visible; OFF=hidden. Required expiry dates remain active.',
+                (int)$user['id'], $branchId);
+        }
         if ($savePurchaseHsn) {
             save_app_setting('purchase_hsn_tax_column_mode', $purchaseHsnMode,
                 'Purchase HSN and Tax Type column: ON=visible; OFF=hidden. Tax calculations stay active.',
@@ -1098,6 +1109,8 @@ function settings_quantity_save(array $user, $branchId, array $data): array
         throw $e;
     }
     return ['mode' => $mode,
+        'show_expiry_column' => $saveExpiryColumn ? $expiryMode :
+            (strtolower((string)app_setting('show_expiry_column', 'on', $branchId)) === 'off' ? 'off' : 'on'),
         'show_batch_column' => $saveBatchColumn ? $batchMode :
             (strtolower((string)app_setting('show_batch_column', 'on', $branchId)) === 'off' ? 'off' : 'on'),
         'gst_column_mode' => $saveGstColumn ? $gstColumnMode :

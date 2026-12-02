@@ -75,14 +75,13 @@ $pageTitle = 'Purchase Entry';
         .purchase-items-table th { white-space: nowrap; vertical-align: middle; }
         .purchase-items-table th, .purchase-items-table td { padding: 8px !important; }
         .purchase-items-table td { vertical-align: top !important; }
-        .purchase-items-table td.js-amount, .purchase-items-table td:last-child { vertical-align: middle !important; }
+        .purchase-items-table td:last-child { vertical-align: middle !important; }
         .purchase-entry-card [hidden] { display: none !important; }
         .purchase-items-table .form-control, .purchase-items-table .form-select,
         .purchase-items-table .global-select-input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
         .purchase-items-table .form-select { padding-right: 25px !important; background-position: right 8px center !important; }
         .purchase-discount { display: grid; grid-template-columns: 48px minmax(0,1fr); gap: 5px; align-items: start; }
         .purchase-discount .global-select-input { padding-left: 8px !important; padding-right: 5px !important; }
-        .purchase-product-name { margin-top: 5px; font-size: .75rem; line-height: 1.35; color: var(--ui-text-2); overflow-wrap: anywhere; }
         .purchase-items-table .js-rate, .purchase-items-table .js-mrp,
         .purchase-items-table .js-discount-value { text-align: right; }
         .purchase-entry-card .purchase-overall-discount { display: grid; grid-template-columns: minmax(105px,1fr) 65px minmax(70px,100px) minmax(85px,auto); gap: 6px; align-items: center; margin: 0; }
@@ -282,10 +281,7 @@ $pageTitle = 'Purchase Entry';
         .purchase-entry-card .purchase-items-table .global-select-control { width: 100%; min-width: 0; }
         .purchase-entry-card .purchase-items-table .global-select-native { width: 1px !important; height: 1px !important; min-height: 0 !important; }
         .purchase-entry-card .purchase-items-table .js-product { text-overflow: ellipsis; }
-        .purchase-entry-card .purchase-product-name { font-size: .70rem; line-height: 1.3; margin-top: 3px; }
-        .purchase-entry-card .purchase-items-table .js-amount {
-            white-space: normal !important; overflow-wrap: anywhere; font-size: .78rem;
-        }
+
         .purchase-entry-card .purchase-items-table .js-remove {
             display: inline-flex; justify-content: center; align-items: center;
             width: 30px; max-width: 100%; height: 30px; min-height: 30px !important;
@@ -354,8 +350,6 @@ $pageTitle = 'Purchase Entry';
             }
             .purchase-entry-card .purchase-items-table .global-select-native { height: 1px !important; min-height: 0 !important; }
             .purchase-entry-card .purchase-items-table .purchase-discount { grid-template-columns: 55px minmax(0,1fr); }
-            .purchase-entry-card .purchase-items-table .purchase-product-name { font-size: .8rem; margin-top: 5px; }
-            .purchase-entry-card .purchase-items-table .js-amount { font-size: 1rem; overflow-wrap: anywhere; align-self: end; }
             .purchase-entry-card .purchase-items-table td[data-label="Action"] { text-align: right !important; align-self: end; }
             .purchase-entry-card .purchase-items-table .js-remove { width: 44px; height: 44px; min-height: 44px !important; }
         }
@@ -397,17 +391,7 @@ $pageTitle = 'Purchase Entry';
             .purchase-entry-card .purchase-summary-grand > :first-child { grid-column: 1; }
             .purchase-entry-card #savePurchase { width: 100%; min-height: 44px !important; }
         }
-        /* Amount mode replaces the hidden HSN column; desktop stays a table. */
-        .purchase-entry-card .purchase-items-scroll.hsn-hidden col:nth-child(1) { width: 16% !important; }
-        .purchase-entry-card .purchase-items-scroll.hsn-hidden col:nth-child(3),
-        .purchase-entry-card .purchase-items-scroll.hsn-hidden col:nth-child(4) { width: 11% !important; }
-        .purchase-entry-card .purchase-items-scroll.hsn-hidden col:nth-child(5) { width: 7% !important; }
-        .purchase-entry-card .purchase-items-scroll.hsn-hidden col:nth-child(6) { width: 11% !important; }
-        .purchase-entry-card .purchase-items-scroll.hsn-hidden col:nth-child(7) { width: 13% !important; }
-        .purchase-entry-card .purchase-items-scroll.hsn-hidden col:nth-child(8) { width: 8% !important; }
-        .purchase-entry-card .purchase-items-scroll.hsn-hidden col:nth-child(9) { width: 16% !important; }
-        .purchase-entry-card .purchase-items-scroll.hsn-hidden col:nth-child(10) { width: 7.5% !important; }
-        .purchase-entry-card .purchase-items-scroll.hsn-hidden col:nth-child(11) { width: 3.5% !important; }
+        /* Amount pair remains visible in both HSN modes. */
         .purchase-entry-card .purchase-amount-entry .form-control { text-align: right; }
         .purchase-entry-card .purchase-amount-entry .purchase-pair-field { min-width: 0; }
         .purchase-entry-card .purchase-amount-note { display:block; color:var(--ui-text-2); font-size:.7rem; overflow-wrap:anywhere; }
@@ -466,11 +450,13 @@ $pageTitle = 'Purchase Entry';
         .purchase-entry-card .purchase-price-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:3px; }
         .purchase-entry-card .purchase-price-actions .js-selling-modal { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:2px; min-height:30px!important; }
         .purchase-entry-card .purchase-price-actions .js-selling-modal svg { width:14px; height:14px; }
-        .purchase-entry-card .purchase-selling-name { display:block; font-size:.7rem; overflow-wrap:anywhere; }
-        /* Keep original col indices; append the Selling Rate column before Action. */
-        .purchase-entry-card .purchase-items-scroll col:nth-child(11) { width:8%!important; }
-        .purchase-entry-card .purchase-items-scroll col:nth-child(12) { width:6%!important; }
-        .purchase-entry-card .purchase-items-scroll:not(.has-multiple-prices) col:nth-child(12) { width:3.5%!important; }
+        .purchase-entry-card .purchase-selling-name { display:block; font-size:.68rem; text-align:center; color:var(--ui-text-2); white-space:nowrap; margin-top:2px; }
+        .purchase-entry-card .purchase-expiry-inline { display:grid; gap:3px; margin-top:5px; }
+        .purchase-entry-card .purchase-expiry-inline label { font-size:.72rem; color:var(--ui-text-2); margin:0; }
+        .purchase-entry-card .purchase-items-table .js-selling-rate { text-align:right; }
+        .purchase-entry-card .purchase-items-table .purchase-price-actions { align-items:center; }
+        .purchase-entry-card .purchase-items-table .purchase-amount-entry input[readonly] { cursor:default; }
+        /* Column widths follow visible fields. */
         @container purchase-items (max-width: 999px) {
             .purchase-entry-card .purchase-items-table td.purchase-selling-cell { grid-column:auto; }
             .purchase-entry-card .purchase-price-actions { justify-content:flex-end; gap:8px; }
@@ -690,51 +676,17 @@ $pageTitle = 'Purchase Entry';
 
 
                         <colgroup>
-
-
-
-                            <col style="width:19%">
-
-
-
-                            <col style="width:16%" id="purchaseHsnTaxColumnCol">
-
-
-
-                            <col style="width:12%">
-
-
-
-                            <col style="width:12%">
-
-
-
-                            <col style="width:9%">
-
-
-
-                            <col style="width:10%">
-
-
-
-                            <col style="width:12%">
-
-
-
-                            <col style="width:8%">
-
-
-
-                            <col id="purchaseAmountEntryCol" hidden>
-                            <col style="width:6.5%">
-
-
-
-                            <col id="purchaseSellingCol" style="width:8%" hidden>
-                            <col style="width:3.5%">
-
-
-
+                            <col data-weight="24">
+                            <col data-weight="17" id="purchaseHsnTaxColumnCol">
+                            <col data-weight="13">
+                            <col data-weight="13">
+                            <col data-weight="11" id="purchaseExpiryCol">
+                            <col data-weight="14">
+                            <col data-weight="15">
+                            <col data-weight="10">
+                            <col data-weight="19" id="purchaseAmountEntryCol">
+                            <col data-weight="12" id="purchaseSellingCol" hidden>
+                            <col data-weight="9" id="purchaseActionCol">
                         </colgroup>
 
 
@@ -763,7 +715,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-                            <th>Expiry</th>
+                            <th id="purchaseExpiryHeader">Expiry</th>
 
 
 
@@ -779,8 +731,8 @@ $pageTitle = 'Purchase Entry';
 
 
 
-                            <th id="purchaseAmountEntryHeader" hidden title="Line amount after item discount (before overall discount)">Amount (Excl. / Incl.)</th>
-                            <th id="purchaseNetAmountHeader" class="text-end">Amount</th>
+                            <th id="purchaseAmountEntryHeader" title="Line amount after item discount (before overall discount)">Amount (Excl. / Incl.)</th>
+                            
 
 
 
@@ -1392,6 +1344,7 @@ $pageTitle = 'Purchase Entry';
 
     // Visibility only. HSN and tax values remain in the DOM and save payload.
     var purchaseHsnTaxColumnVisible = true;
+    var purchaseExpiryColumnVisible = true;
     var canEditSellingRates = false;
     var canCreateProducts = false;
     var quickProductDialog=document.getElementById("quickProductDialog"), quickProductFrame=document.getElementById("quickProductFrame");
@@ -1613,8 +1566,7 @@ $pageTitle = 'Purchase Entry';
         document.getElementById("purchaseSellingCol").hidden=!single;
         var header=document.getElementById("purchaseSellingHeader");
         header.hidden=!single;
-        var units=Array.from(new Set(rows.filter(r=>srRates(r).length===1).map(r=>srUnit(productByRef[r.dataset.productRef]))));
-        header.textContent=units.length===1?"Selling Rate (₹ / "+units[0]+")":"Selling Rate (₹ / Rate Unit)";
+        header.textContent="Selling Rate (₹)";
         header.title="Selling rate excluding GST, per Product Master Pricing Unit";
         document.getElementById("purchaseItemsScroll").classList.toggle("has-multiple-prices",multiple);
         rows.forEach(function(r){
@@ -1629,12 +1581,14 @@ $pageTitle = 'Purchase Entry';
                 if(document.activeElement!==input) input.value=srValue(r,rates[0]);
                 var unit=srUnit(p);
                 var equivalent=srEquivalent(p,input.value);
-                name.textContent=rates[0].name+" / "+unit+(equivalent?" · "+equivalent:"");
+                name.textContent=unit;
+                input.dataset.rateDetail=rates[0].name+(equivalent?" · "+equivalent:"");
                 input.placeholder="₹ / "+unit;
                 input.setAttribute("aria-label",srRateLabel(p));
-                input.title=srRateLabel(p)+" · Clear the input to restore Auto";
-            }else{input.value="";name.textContent="";input.placeholder="Sell Rate";input.setAttribute("aria-label","Selling Rate");}
+                input.title=srRateLabel(p)+" · "+input.dataset.rateDetail+" · Clear to restore Auto";
+            }else{input.value="";name.textContent="";input.title="";delete input.dataset.rateDetail;input.placeholder="Sell Rate";input.setAttribute("aria-label","Selling Rate");}
         });
+        syncPurchaseColumnWidths();
     }
     function srInitialize(row) {
         row._sellingChanges={};
@@ -1750,15 +1704,40 @@ $pageTitle = 'Purchase Entry';
     ["srClose","srCancel"].forEach(id=>document.getElementById(id).addEventListener("click",()=>srDialog.close()));
     srDialog.addEventListener("close",()=>{if(!srDialog.open)srRow=null;});
 
+    function syncPurchaseExpiryRow(row) {
+        var cell = row.querySelector('.purchase-expiry-cell');
+        var inline = row.querySelector('.purchase-expiry-inline');
+        var input = row.querySelector('.js-expiry');
+        var required = !input.hidden;
+        cell.hidden = !purchaseExpiryColumnVisible;
+        inline.hidden = purchaseExpiryColumnVisible || !required;
+        var target = purchaseExpiryColumnVisible ? cell : inline;
+        if (input.parentNode !== target) target.appendChild(input);
+    }
+    function syncPurchaseExpiryColumn() {
+        document.getElementById('purchaseExpiryCol').hidden = !purchaseExpiryColumnVisible;
+        document.getElementById('purchaseExpiryHeader').hidden = !purchaseExpiryColumnVisible;
+        document.querySelectorAll('#itemRows .purchase-item-row').forEach(syncPurchaseExpiryRow);
+    }
+    function syncPurchaseColumnWidths() {
+        var cols = Array.from(document.querySelectorAll('.purchase-items-table colgroup col'));
+        var action = document.getElementById('purchaseActionCol');
+        action.dataset.weight = document.getElementById('purchaseItemsScroll').classList.contains('has-multiple-prices') ? '9' : '5';
+        var total = cols.reduce((sum,col)=>sum+(col.hidden?0:Number(col.dataset.weight)),0);
+        cols.forEach(col=>{col.style.width=col.hidden?'':(100*Number(col.dataset.weight)/total).toFixed(3)+'%';});
+    }
     function syncPurchaseHsnTaxColumn() {
         var hide = !purchaseHsnTaxColumnVisible;
         var elements = document.querySelectorAll(
             '#purchaseHsnTaxColumnCol, #purchaseHsnTaxColumnHeader, #itemRows .purchase-hsn-tax-cell'
         );
         elements.forEach(function (el) { el.hidden = hide; });
-        document.querySelectorAll('#purchaseAmountEntryCol, #purchaseAmountEntryHeader, #itemRows .purchase-amount-entry').forEach(function (el) { el.hidden = !hide; });
-        document.getElementById("purchaseNetAmountHeader").textContent = hide ? "Net Amount" : "Amount";
-        document.querySelectorAll('#itemRows .js-amount').forEach(function (el) { el.dataset.label = hide ? "Net Amount" : "Amount"; });
+        // Retain the amount pair in both modes, but keep the existing editing policy.
+        document.querySelectorAll('#itemRows .js-amount-excl, #itemRows .js-amount-incl').forEach(function (el) {
+            el.readOnly = !hide;
+            el.tabIndex = hide ? 0 : -1;
+        });
+        syncPurchaseExpiryColumn();
         document.getElementById("purchaseItemsScroll").classList.toggle("hsn-hidden", hide);
         srUpdateLayout();
     }
@@ -2320,6 +2299,7 @@ $pageTitle = 'Purchase Entry';
 
 
         if (expiry.hidden) expiry.value = "";
+        syncPurchaseExpiryRow(row);
 
 
 
@@ -2363,7 +2343,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            '<td data-label="Product"><select class="form-select form-select-sm js-product" data-placeholder="Select Product">' + productOptionsHtml("") + '</select><div class="purchase-product-name" hidden></div></td>' +
+            '<td data-label="Product"><select class="form-select form-select-sm js-product" data-placeholder="Select Product">' + productOptionsHtml("") + '</select><div class="purchase-expiry-inline" hidden><label>Expiry</label></div></td>' +
 
 
 
@@ -2415,7 +2395,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            '<td data-label="Expiry"><input class="form-control form-control-sm js-expiry" type="date" hidden></td>' +
+            '<td data-label="Expiry" class="purchase-expiry-cell"><input class="form-control form-control-sm js-expiry" type="date" aria-label="Expiry date" hidden></td>' +
 
 
 
@@ -2450,11 +2430,11 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            '<td data-label="Amount (after item discount)" class="purchase-amount-entry" hidden><div class="purchase-paired-group" role="group" aria-label="Amount after item discount">' +
+            '<td data-label="Amount (after item discount)" class="purchase-amount-entry"><div class="purchase-paired-group" role="group" aria-label="Amount after item discount">' +
                 '<div class="purchase-pair-field"><input class="form-control js-amount-excl" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="2" placeholder="Excl." aria-label="Exclusive amount after item discount"></div>' +
                 '<div class="purchase-pair-field"><input class="form-control js-amount-incl" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="2" placeholder="Incl." aria-label="Inclusive amount after item discount"></div>' +
             '</div><span class="purchase-amount-note" aria-live="polite" hidden></span></td>' +
-            '<td data-label="Amount" class="text-end fw-bold text-nowrap js-amount">₹0.00</td>' +
+
 
 
 
@@ -2586,9 +2566,7 @@ $pageTitle = 'Purchase Entry';
 
         row.dataset.productRef = p.ref;
         srInitialize(row);
-        var productName = row.querySelector(".purchase-product-name");
-        productName.textContent = productLabel(p);
-        productName.hidden = false;
+        row.querySelector('td[data-label="Product"]').title = productLabel(p);
 
 
 
@@ -2741,9 +2719,7 @@ $pageTitle = 'Purchase Entry';
 
 
     function resetProduct(row) {
-        var productName = row.querySelector(".purchase-product-name");
-        productName.textContent = "";
-        productName.hidden = true;
+        row.querySelector('td[data-label="Product"]').title = "";
         row.querySelector(".js-primary-qty").placeholder = "Qty";
         row.querySelector(".js-free-primary").placeholder = "Free Qty";
         row.querySelector(".js-primary-qty").title = "Qty";
@@ -2822,10 +2798,11 @@ $pageTitle = 'Purchase Entry';
 
 
         row.querySelector(".js-expiry").hidden = true;
+        syncPurchaseExpiryRow(row);
 
 
 
-        row.querySelector(".js-amount").textContent = "₹0.00";
+        
 
 
 
@@ -2859,7 +2836,7 @@ $pageTitle = 'Purchase Entry';
         return {excl:line.taxable, incl:line.total};
     }
     function syncAmountInputs(row, keepInput) {
-        if (purchaseHsnTaxColumnVisible || !row.dataset.productRef) return;
+        if (!row.dataset.productRef) return;
         var pair = amountPair(row);
         var excl = row.querySelector(".js-amount-excl"), incl = row.querySelector(".js-amount-incl");
         if (keepInput !== excl && !excl._purchaseAmountEditing) excl.value = pair.excl.toFixed(2);
@@ -3080,7 +3057,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-        row.querySelector(".js-amount").textContent = money(calculateLine(row).total);
+        
 
 
 
@@ -3827,7 +3804,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            entry.row.querySelector(".js-amount").textContent = money(adjustedTotal);
+            
             var row=entry.row, p=productByRef[row.dataset.productRef];
             if(p){
                 var conv=num(p.conversion), dual=p.secondary_unit_id!=null&&conv>0;
@@ -3996,7 +3973,7 @@ $pageTitle = 'Purchase Entry';
             var rates=srRates(row), p=productByRef[row.dataset.productRef];
             if(rates.length!==1||!p)return;
             var equivalent=srEquivalent(p,this.value);
-            row.querySelector(".purchase-selling-name").textContent=rates[0].name+" / "+srUnit(p)+(equivalent?" · "+equivalent:"");
+            this.title=srRateLabel(p)+" · "+rates[0].name+(equivalent?" · "+equivalent:"")+" · Clear to restore Auto";
         });
         sellingInput.addEventListener("change",function(){
             var rates=srRates(row);if(!canEditSellingRates||rates.length!==1)return;
@@ -4216,7 +4193,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            return !el.disabled && el.offsetParent !== null && !el.classList.contains("global-select-input");
+            return !el.disabled && !el.readOnly && el.offsetParent !== null && !el.classList.contains("global-select-input");
 
 
 
@@ -5952,6 +5929,7 @@ $pageTitle = 'Purchase Entry';
             branchContext = data.branch || {};
 
             purchaseHsnTaxColumnVisible = data.purchase_hsn_tax_column_mode !== 'off';
+            purchaseExpiryColumnVisible = data.show_expiry_column !== 'off';
             syncPurchaseHsnTaxColumn();
 
             document.getElementById("purchaseNo").value = data.next_purchase_no || "";

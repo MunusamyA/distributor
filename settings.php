@@ -1806,6 +1806,12 @@ $pageTitle = 'Settings';
                     <div class="col"><label class="d-block p-3 border rounded" for="batchColumnOff"><input id="batchColumnOff" type="radio" name="batchColumnMode" value="off"> <strong>OFF — Hide Batch Column</strong></label></div>
                 </div>
                 <p class="muted mt-2 mb-0">Original lot selection remains available when required for safe returns. Expiry and internal stock allocation are unchanged.</p>
+                <div class="card-section-title mt-4"><div><strong>Purchase Expiry Column Visibility</strong></div></div>
+                <div class="row g-3" role="group" aria-label="Purchase expiry column visibility">
+                    <div class="col"><label class="d-block p-3 border rounded" for="expiryColumnOn"><input id="expiryColumnOn" type="radio" name="expiryColumnMode" value="on" checked> <strong>ON — Show Expiry Column</strong></label></div>
+                    <div class="col"><label class="d-block p-3 border rounded" for="expiryColumnOff"><input id="expiryColumnOff" type="radio" name="expiryColumnMode" value="off"> <strong>OFF — Hide Expiry Column</strong></label></div>
+                </div>
+                <p class="muted mt-2 mb-0">Expiry-tracked products still require a date.</p>
             </div>
             <div class="card-footer">
                 <button id="saveSalesQuantityMode" class="btn btn-primary" type="submit"><i data-lucide="save"></i> Save Billing Settings</button>
@@ -2033,6 +2039,8 @@ $pageTitle = 'Settings';
             if (purchaseRadio) purchaseRadio.checked = true;
             var batchRadio = quantityForm.querySelector('input[name="batchColumnMode"][value="' + (data.show_batch_column === "off" ? "off" : "on") + '"]');
             if (batchRadio) batchRadio.checked = true;
+            var expiryRadio = quantityForm.querySelector('input[name="expiryColumnMode"][value="' + (data.show_expiry_column === "off" ? "off" : "on") + '"]');
+            if (expiryRadio) expiryRadio.checked = true;
             var editable = Boolean(data.can_manage);
             setFormControls(quantityForm, editable);
             quantityButton.hidden = !editable;
@@ -2046,11 +2054,12 @@ $pageTitle = 'Settings';
         var gstSelected = quantityForm.querySelector('input[name="salesGstColumnMode"]:checked');
         var purchaseSelected = quantityForm.querySelector('input[name="purchaseHsnColumnMode"]:checked');
         var batchSelected = quantityForm.querySelector('input[name="batchColumnMode"]:checked');
-        if (!selected || !gstSelected || !purchaseSelected || !batchSelected || quantityButton.disabled) return;
+        var expirySelected = quantityForm.querySelector('input[name="expiryColumnMode"]:checked');
+        if (!selected || !gstSelected || !purchaseSelected || !batchSelected || !expirySelected || quantityButton.disabled) return;
         quantityButton.disabled = true;
         try {
             var result = await App.api("api/settings.php", {
-                method: "POST", body: addScope({ section:"quantity", mode:selected.value, gst_column_mode:gstSelected.value, purchase_hsn_tax_column_mode:purchaseSelected.value, show_batch_column:batchSelected.value })
+                method: "POST", body: addScope({ section:"quantity", mode:selected.value, gst_column_mode:gstSelected.value, purchase_hsn_tax_column_mode:purchaseSelected.value, show_batch_column:batchSelected.value, show_expiry_column:expirySelected.value })
             });
             showToast(result.message || "Sales settings saved.", {type:"success", duration:3});
             loaded.quantity = false;

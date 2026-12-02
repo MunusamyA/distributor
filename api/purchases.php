@@ -490,6 +490,7 @@ function purchase_options(int $branchId, array $context): array
     return [
         // Both modes receive branch-scoped last purchase defaults. OFF enables amount entry.
         'purchase_hsn_tax_column_mode' => $amountMode ? 'off' : 'on',
+        'show_expiry_column' => strtolower((string)app_setting('show_expiry_column', 'on', $branchId)) === 'off' ? 'off' : 'on',
         'next_purchase_no' => purchase_number($branchId),
         'branch' => $context,
         'suppliers' => $suppliers,
