@@ -2596,7 +2596,7 @@ function sale_http(): void {
         if($action==='dispatch_ready')json_success('Final Invoices awaiting dispatch',sale_dispatch_ready($pdo,$u,$branch,$body));
         if($action==='dispatch_invoices')json_success('Dispatched Final Invoices',sale_dispatch_history($pdo,$u,$branch,$body));
         if($action==='dispatch_attempt_history')json_success('Dispatch attempts',sale_dispatch_attempt_history($pdo,$u,$branch,$body));
-        if($action==='permissions') json_success('Sales permissions', ['permissions'=>sale_caps(), 'quantity_mode'=>sale_quantity_mode($branch)===1?'on':'off', 'gst_column_mode'=>sale_gst_column_mode($branch)]);
+        if($action==='permissions') json_success('Sales permissions', ['permissions'=>sale_caps(), 'quantity_mode'=>sale_quantity_mode($branch)===1?'on':'off', 'gst_column_mode'=>sale_gst_column_mode($branch), 'show_batch_column'=>strtolower((string)app_setting('show_batch_column','on',$branch))==='off'?'off':'on']);
         if($action==='profit_access'){
             $access=sale_profit_allowed($u,'product-wise-report.php');
             $brand=sale_profit_allowed($u,'brand-wise-report.php');

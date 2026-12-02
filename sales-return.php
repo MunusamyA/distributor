@@ -85,7 +85,7 @@ $pageTitle = 'Sales Return';
                         <div class="table-scroll">
                             <table class="data-table table align-middle mb-0">
                                 <thead><tr>
-                                    <th>Product / Original Batch</th>
+                                    <th id="returnProductHeading">Product / Original Batch</th>
                                     <th>Sold / Returned / Available</th>
                                     <th>Return Qty</th>
                                     <th>Reason</th>
@@ -184,7 +184,7 @@ $pageTitle = 'Sales Return';
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
 const editRef=new URLSearchParams(window.location.search).get('ref')||'';
-const state={permissions:null,lines:[],customers:[],lineId:"",customerRef:"",invoices:[],invoice:null,items:[],saved:null,accounts:[],refundItem:null,refundMax:0,busy:false,editing:false,editItems:[],loadingSelector:false,editOriginalAdjustment:0};
+const state={showBatchColumn:true,permissions:null,lines:[],customers:[],lineId:"",customerRef:"",invoices:[],invoice:null,items:[],saved:null,accounts:[],refundItem:null,refundMax:0,busy:false,editing:false,editItems:[],loadingSelector:false,editOriginalAdjustment:0};
 const fmt=v=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const n=v=>{const x=Number(v);return Number.isFinite(x)&&x>=0?x:0;};
 const r2=v=>Math.round((Number(v)+Number.EPSILON)*100)/100;
@@ -319,7 +319,7 @@ function syncSettlement(){
 }
 function batchCell(item,index){
  if(!item.batches.length)return '<span class="small text-danger">No stock issue found — return blocked</span>';
- if(item.batches.length===1){const b=item.batches[0];return `<span class="small text-primary">${esc(b.batch_no)}${b.expiry_date?' · Exp '+esc(b.expiry_date):''} · Batch available ${n(b.returnable_qty)}</span><input type="hidden" class="js-batch-ref" value="${esc(b.ref)}">`;}
+ if(item.batches.length===1){const b=item.batches[0];return `<span class="small text-primary" ${state.showBatchColumn?'':'hidden'}>${esc(b.batch_no)}${b.expiry_date?' · Exp '+esc(b.expiry_date):''} · Batch available ${n(b.returnable_qty)}</span>${!state.showBatchColumn&&b.expiry_date?`<span class="small text-secondary">Expiry: ${esc(b.expiry_date)}</span>`:''}<input type="hidden" class="js-batch-ref" value="${esc(b.ref)}">`;}
  return `<select class="form-select form-select-sm js-batch-ref" aria-label="Original issued batch for row ${index+1}"><option value="">Select original batch</option>${item.batches.map(b=>`<option value="${esc(b.ref)}">${esc(b.batch_no)}${b.expiry_date?' · '+esc(b.expiry_date):''} · Issued ${n(b.issued_qty)}</option>`).join('')}</select>`;
 }
 async function loadInvoice(ref){
@@ -573,7 +573,7 @@ async function payRefund(){
 }
 async function init(){
  try{
-  const data=await call('permissions');state.permissions=data.permissions;
+  const data=await call('permissions');state.permissions=data.permissions;state.showBatchColumn=data.show_batch_column!=='off';$('returnProductHeading').textContent=state.showBatchColumn?'Product / Original Batch':'Product';
   if(!yes('view')||!yes('return'))return say('Sales Return permission required. Ask the administrator to grant access.',true);
   $('workspace').hidden=false;
   widgets.lineSelect=GlobalSelect.init('#lineSelect',{placeholder:'All Lines'});

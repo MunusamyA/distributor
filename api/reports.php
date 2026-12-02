@@ -357,6 +357,12 @@ function rp_response(string $name):void {
  if((int)($user['role_type']??0)===2||$branch<1)json_error('Active tenant branch required.',403);
  $db=db();
  if(!rp_db($db,'SELECT b.id FROM branches b JOIN companies c ON c.id=b.company_id WHERE b.id=? AND b.status=1 AND c.status=1',[$branch]))json_error('Branch unavailable.',403);
+ // A lot running balance without its lot identifier is misleading. Hide both
+ // display fields together; movement quantities and source query are unchanged.
+ if($name==='stock-movement-report' && strtolower((string)app_setting('show_batch_column','on',$branch))==='off'){
+   unset($config[$name]['fields']['batch'],$config[$name]['fields']['balance']);
+   $config[$name]['note']='Quantities are normalized base units. Batch and lot-level running balance are hidden by branch display settings.';
+ }
  if(isset($_GET['options'])){
    $products=rp_db($db,'SELECT id,product_name FROM products WHERE branch_id=? ORDER BY product_name',[$branch]);
    $accounts=rp_db($db,'SELECT id,account_name FROM accounts WHERE branch_id=? ORDER BY account_name',[$branch]);
@@ -396,6 +402,9 @@ function rp_response(string $name):void {
  $rows=rp_db($db,$query,$bindings);
  $rows=rp_rows_after_query($name,$rows,$db,$branch);
  $fields=$config[$name]['fields'];
+ if($name==='stock-movement-report' && !isset($fields['batch'])){
+   foreach($rows as &$row){unset($row['batch'],$row['balance'],$row['search_key']);}unset($row);
+ }
  if($export){
    $filename=str_replace('-','_',$name).'_'.date('Ymd_His');
    if(in_array($format,['csv','excel'],true)){

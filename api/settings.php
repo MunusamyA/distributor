@@ -1030,10 +1030,12 @@ function settings_quantity_load(array $access, $branchId): array
 {
     $value = app_setting('sales_quantity_mode', 'on', $branchId);
     $gstColumn = app_setting('sales_gst_column_mode', 'on', $branchId);
+    $batchColumn = app_setting('show_batch_column', 'on', $branchId);
     $purchaseHsnColumn = app_setting('purchase_hsn_tax_column_mode', 'on', $branchId);
     return [
         'mode' => strtolower((string) $value) === 'off' ? 'off' : 'on',
         'gst_column_mode' => strtolower((string) $gstColumn) === 'off' ? 'off' : 'on',
+        'show_batch_column' => strtolower((string)$batchColumn) === 'off' ? 'off' : 'on',
         'purchase_hsn_tax_column_mode' => strtolower((string) $purchaseHsnColumn) === 'off' ? 'off' : 'on',
         'branch_id' => $branchId,
         'can_manage' => settings_has_action($access, ACTION_MANAGE_APP_SETTINGS),
@@ -1051,6 +1053,12 @@ function settings_quantity_save(array $user, $branchId, array $data): array
     $gstColumnMode = $saveGstColumn ? strtolower(trim((string)$data['gst_column_mode'])) : null;
     if ($saveGstColumn && !in_array($gstColumnMode, ['on', 'off'], true)) {
         json_error('Select ON or OFF for Sales GST Column.', 422);
+    }
+    // Visibility only; legacy clients may omit the preference.
+    $saveBatchColumn = array_key_exists('show_batch_column', $data);
+    $batchMode = $saveBatchColumn ? strtolower(trim((string)$data['show_batch_column'])) : null;
+    if ($saveBatchColumn && !in_array($batchMode, ['on','off'], true)) {
+        json_error('Select ON or OFF for Batch Column.', 422);
     }
     // Optional for compatibility with existing Settings clients.
     $savePurchaseHsn = array_key_exists('purchase_hsn_tax_column_mode', $data);
@@ -1074,6 +1082,11 @@ function settings_quantity_save(array $user, $branchId, array $data): array
                 'Sales billing GST column: ON=visible; OFF=hidden. GST calculation is unchanged.',
                 (int)$user['id'], $branchId);
         }
+        if ($saveBatchColumn) {
+            save_app_setting('show_batch_column', $batchMode,
+                'Batch display only: ON=visible; OFF=hidden. Stock and pricing remain active.',
+                (int)$user['id'], $branchId);
+        }
         if ($savePurchaseHsn) {
             save_app_setting('purchase_hsn_tax_column_mode', $purchaseHsnMode,
                 'Purchase HSN and Tax Type column: ON=visible; OFF=hidden. Tax calculations stay active.',
@@ -1085,6 +1098,8 @@ function settings_quantity_save(array $user, $branchId, array $data): array
         throw $e;
     }
     return ['mode' => $mode,
+        'show_batch_column' => $saveBatchColumn ? $batchMode :
+            (strtolower((string)app_setting('show_batch_column', 'on', $branchId)) === 'off' ? 'off' : 'on'),
         'gst_column_mode' => $saveGstColumn ? $gstColumnMode :
             (strtolower((string)app_setting('sales_gst_column_mode', 'on', $branchId)) === 'off' ? 'off' : 'on'),
         'purchase_hsn_tax_column_mode' => $savePurchaseHsn ? $purchaseHsnMode :
@@ -1096,6 +1111,16 @@ function settings_quantity_save(array $user, $branchId, array $data): array
 /* ========================================================================== */
 $method = request_method();
 if ($method === 'GET') {
+    // Read-only display preference for authenticated tenant users, including staff
+    // without Settings permission. Never accepts a branch override.
+    if (strtolower(trim((string)($_GET['section'] ?? ''))) === 'display') {
+        $user = require_user();
+        $branch = (int)($user['branch_id'] ?? 0);
+        if ((int)$user['role_type'] === 2 || $branch < 1) json_error('Active tenant branch required.', 403);
+        header('Cache-Control: no-store');
+        json_success('Display settings loaded.', ['show_batch_column' =>
+            strtolower((string)app_setting('show_batch_column', 'on', $branch)) === 'off' ? 'off' : 'on']);
+    }
     $access = require_permission('settings.php', ACTION_VIEW);
     $user = $access['user'];
     $section = strtolower(trim((string) ($_GET['section'] ?? 'general')));

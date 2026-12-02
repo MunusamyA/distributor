@@ -301,7 +301,7 @@ $pageTitle = 'Purchase Return';
 
                         <div class="small text-secondary">
 
-                            Enter Return Qty and Return Reason. Batch numbers are automatic.
+                            Enter Return Qty and Return Reason.
 
                         </div>
 
@@ -1067,8 +1067,8 @@ $pageTitle = 'Purchase Return';
                     (item.secondary_unit ? '<input type="text" inputmode="decimal" class="form-control form-control-sm js-return-' + prefix + 'secondary" placeholder="' + esc(item.secondary_unit) + '" value="' + (num(sQty) || '') + '">' : '') + '</div>';
             }
             var sourceGst = num(item.cgst_amount)+num(item.sgst_amount)+num(item.igst_amount);
-            var batchText = item.batch_no ? 'Batch: ' + item.batch_no : 'Non-batch stock';
-            if (item.expiry_date) batchText += ' | Expiry: ' + item.expiry_date;
+            var batchText = document.body.classList.contains('batch-column-hidden') ? '' : (item.batch_no ? 'Batch: ' + item.batch_no : 'Non-batch stock');
+            if (item.expiry_date) batchText += (batchText ? ' | ' : '') + 'Expiry: ' + item.expiry_date;
             return '<tr class="return-item-row" ' +
                 'data-item-ref="' + esc(item.item_ref) + '" ' +
                 'data-conversion="' + num(item.conversion) + '" ' +
@@ -1083,7 +1083,7 @@ $pageTitle = 'Purchase Return';
                 'data-source-total="' + num(item.line_total) + '">' +
                 '<td><div class="fw-semibold">' + esc(item.product_name) + '</div>' +
                 '<div class="small text-secondary">' + esc(item.product_code) + '</div>' +
-                '<div class="small text-secondary">' + esc(batchText) + '</div>' +
+                (batchText ? '<div class="small text-secondary">' + esc(batchText) + '</div>' : '') +
                 '<div class="small text-secondary">Available: ' + num(item.available_stock_base_qty) + ' ' + esc(item.secondary_unit || item.primary_unit) + ' | Paid returnable: ' + num(item.returnable_paid_base_qty) + ' | Free returnable: ' + num(item.returnable_free_base_qty) + '</div></td>' +
                 '<td><div class="small fw-semibold mb-1">Paid Qty</div>' + inputs('', item.edit_primary_qty, item.edit_secondary_qty) +
                 // Keep existing free-quantity data available for calculations and Edit,
@@ -1396,6 +1396,8 @@ $pageTitle = 'Purchase Return';
 
 
     async function loadOptions() {
+        const batchDisplay = await App.api('api/settings.php?section=display');
+        document.body.classList.toggle('batch-column-hidden',batchDisplay.data?.show_batch_column==='off');
 
         var response = await App.api("api/purchase-returns.php?options=1");
 

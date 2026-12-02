@@ -23,7 +23,7 @@ $pageTitle = 'Purchase View';
     <style>
         .summary-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.summary-item{padding:12px;border:1px solid #e5e7eb;border-radius:8px}.summary-item small{display:block;color:#64748b;margin-bottom:4px}.summary-item strong{word-break:break-word}.totals-view{max-width:420px;margin-left:auto}.totals-view>div{display:flex;justify-content:space-between;padding:5px 0}.totals-view .grand{font-size:18px;font-weight:800;border-top:1px solid #cbd5e1;margin-top:5px;padding-top:10px}.settlement-row{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid #e5e7eb;padding:9px 0}.status-badge{display:inline-flex;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#f1f5f9;color:#475569}.status-badge.paid{background:#dcfce7;color:#166534}.status-badge.part{background:#fef3c7;color:#92400e}.status-badge.cancelled{background:#fee2e2;color:#991b1b}@media(max-width:900px){.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.summary-grid{grid-template-columns:1fr}}
     </style>
-</head>
+<style>body.batch-column-hidden .batch-display-column{display:none!important}</style></head>
 <body>
 <div class="app-shell">
     <?php require __DIR__ . '/include/sidebar.php'; ?>
@@ -52,7 +52,7 @@ $pageTitle = 'Purchase View';
                 <div class="card-header"><h2 class="m-0">Items</h2></div>
                 <div class="table-scroll">
                     <table class="table align-middle mb-0">
-                        <thead><tr><th>Product</th><th>HSN / Tax Type</th><th>Qty</th><th>Free Qty</th><th>Batch</th><th>Expiry</th><th class="text-end">MRP</th><th class="text-end">Rate</th><th>Discount</th><th class="text-end">GST</th><th class="text-end">Amount</th></tr></thead>
+                        <thead><tr><th>Product</th><th>HSN / Tax Type</th><th>Qty</th><th>Free Qty</th><th class="batch-display-column">Batch</th><th>Expiry</th><th class="text-end">MRP</th><th class="text-end">Rate</th><th>Discount</th><th class="text-end">GST</th><th class="text-end">Amount</th></tr></thead>
                         <tbody id="itemBody"></tbody>
                     </table>
                 </div>
@@ -106,6 +106,9 @@ $pageTitle = 'Purchase View';
         }catch(error){ App.showError(error,error.message || "Unable to delete Purchase."); }
     }
     async function loadPurchase(){
+        const batchDisplay = await App.api('api/settings.php?section=display');
+        document.body.classList.toggle('batch-column-hidden',batchDisplay.data?.show_batch_column==='off');
+
         var response=await App.api("api/purchases.php?ref="+encodeURIComponent(purchaseRef));
         var d=response.data||{}, p=d.purchase||{};
         allowedActions=(d.allowed_actions||[]).map(Number);
@@ -123,7 +126,7 @@ $pageTitle = 'Purchase View';
             var disc=Number(i.discount_type)===2?money(i.discount_value):Number(i.discount_value||0)+"%";
             var taxType=Number(i.purchase_tax_type)===1?"Inclusive":"Exclusive";
             var hsnTax=(i.hsn_code||"—")+" / "+taxType;
-            return '<tr><td><strong>'+esc(i.product_code+" - "+i.product_name)+'</strong>'+((i.batch_selling_rates||[]).length?'<div class="small text-secondary mt-1">'+i.batch_selling_rates.map(x=>esc(x.name)+' '+money(x.rate)).join(' · ')+'</div>':'')+'</td><td>'+esc(hsnTax)+'</td><td>'+esc(qty(i,false))+'</td><td>'+esc(qty(i,true))+'</td><td>'+esc(i.batch_no||"—")+'</td><td>'+esc(i.expiry_date||"—")+'</td><td class="text-end">'+money(i.mrp)+esc(i.mrp_unit_label?" / "+i.mrp_unit_label+(i.mrp_unit_legacy?" (assumed)":""):"")+'</td><td class="text-end">'+money(i.purchase_rate)+'</td><td>'+esc(disc)+'</td><td class="text-end">'+esc(Number(i.gst_rate||0)+"%")+'</td><td class="text-end"><strong>'+money(i.line_total)+'</strong></td></tr>';
+            return '<tr><td><strong>'+esc(i.product_code+" - "+i.product_name)+'</strong>'+((i.batch_selling_rates||[]).length?'<div class="small text-secondary mt-1">'+i.batch_selling_rates.map(x=>esc(x.name)+' '+money(x.rate)).join(' · ')+'</div>':'')+'</td><td>'+esc(hsnTax)+'</td><td>'+esc(qty(i,false))+'</td><td>'+esc(qty(i,true))+'</td><td class="batch-display-column">'+esc(i.batch_no||"—")+'</td><td>'+esc(i.expiry_date||"—")+'</td><td class="text-end">'+money(i.mrp)+esc(i.mrp_unit_label?" / "+i.mrp_unit_label+(i.mrp_unit_legacy?" (assumed)":""):"")+'</td><td class="text-end">'+money(i.purchase_rate)+'</td><td>'+esc(disc)+'</td><td class="text-end">'+esc(Number(i.gst_rate||0)+"%")+'</td><td class="text-end"><strong>'+money(i.line_total)+'</strong></td></tr>';
         }).join("");
 
         var payments=p.payments||[];

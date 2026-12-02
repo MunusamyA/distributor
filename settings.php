@@ -1800,6 +1800,12 @@ $pageTitle = 'Settings';
                     </div>
                 </div>
                 <p class="muted mt-2 mb-0">If a product has no valid HSN configured, Purchase Entry will require you to correct its Product Master or switch the column ON. Hiding a field never disables GST calculation.</p>
+                <div class="card-section-title mt-4"><div><strong>Batch Column Visibility</strong><small>Show or hide batch details across billing, purchase views and reports. Stock and purchase-wise prices remain active.</small></div></div>
+                <div class="row g-3" role="group" aria-label="Batch column visibility">
+                    <div class="col"><label class="d-block p-3 border rounded" for="batchColumnOn"><input id="batchColumnOn" type="radio" name="batchColumnMode" value="on" checked> <strong>ON — Show Batch Column</strong></label></div>
+                    <div class="col"><label class="d-block p-3 border rounded" for="batchColumnOff"><input id="batchColumnOff" type="radio" name="batchColumnMode" value="off"> <strong>OFF — Hide Batch Column</strong></label></div>
+                </div>
+                <p class="muted mt-2 mb-0">Original lot selection remains available when required for safe returns. Expiry and internal stock allocation are unchanged.</p>
             </div>
             <div class="card-footer">
                 <button id="saveSalesQuantityMode" class="btn btn-primary" type="submit"><i data-lucide="save"></i> Save Billing Settings</button>
@@ -2025,6 +2031,8 @@ $pageTitle = 'Settings';
             if (gstRadio) gstRadio.checked = true;
             var purchaseRadio = quantityForm.querySelector('input[name="purchaseHsnColumnMode"][value="' + (data.purchase_hsn_tax_column_mode === "off" ? "off" : "on") + '"]');
             if (purchaseRadio) purchaseRadio.checked = true;
+            var batchRadio = quantityForm.querySelector('input[name="batchColumnMode"][value="' + (data.show_batch_column === "off" ? "off" : "on") + '"]');
+            if (batchRadio) batchRadio.checked = true;
             var editable = Boolean(data.can_manage);
             setFormControls(quantityForm, editable);
             quantityButton.hidden = !editable;
@@ -2037,11 +2045,12 @@ $pageTitle = 'Settings';
         var selected = quantityForm.querySelector('input[name="salesQuantityMode"]:checked');
         var gstSelected = quantityForm.querySelector('input[name="salesGstColumnMode"]:checked');
         var purchaseSelected = quantityForm.querySelector('input[name="purchaseHsnColumnMode"]:checked');
-        if (!selected || !gstSelected || !purchaseSelected || quantityButton.disabled) return;
+        var batchSelected = quantityForm.querySelector('input[name="batchColumnMode"]:checked');
+        if (!selected || !gstSelected || !purchaseSelected || !batchSelected || quantityButton.disabled) return;
         quantityButton.disabled = true;
         try {
             var result = await App.api("api/settings.php", {
-                method: "POST", body: addScope({ section:"quantity", mode:selected.value, gst_column_mode:gstSelected.value, purchase_hsn_tax_column_mode:purchaseSelected.value })
+                method: "POST", body: addScope({ section:"quantity", mode:selected.value, gst_column_mode:gstSelected.value, purchase_hsn_tax_column_mode:purchaseSelected.value, show_batch_column:batchSelected.value })
             });
             showToast(result.message || "Sales settings saved.", {type:"success", duration:3});
             loaded.quantity = false;
