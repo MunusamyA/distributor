@@ -1,0 +1,1629 @@
+<?php
+require_once __DIR__ . '/include/web-config.php';
+
+$pageTitle = 'Employee List';
+
+$headStyles = [
+    'https://cdn.datatables.net/1.13.8/css/jquery.dataTables.min.css',
+    'https://cdn.datatables.net/buttons/2.4.2/css/buttons.dataTables.min.css'
+];
+
+$headScripts = [
+    'https://code.jquery.com/jquery-3.7.1.min.js',
+    'https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js',
+    'https://cdn.datatables.net/buttons/2.4.2/js/dataTables.buttons.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/pdfmake.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.js',
+    'https://cdn.datatables.net/buttons/2.4.2/js/buttons.html5.min.js',
+    'https://cdn.datatables.net/buttons/2.4.2/js/buttons.print.min.js'
+];
+?>
+<!doctype html>
+<html lang="en">
+
+<head>
+
+    <meta charset="utf-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width,initial-scale=1"
+    >
+
+    <meta
+        name="theme-color"
+        content="<?php echo web_h(app_theme_color()); ?>"
+    >
+
+    <title>
+        <?php echo web_h($pageTitle); ?>
+        ·
+        <?php echo web_h(app_name()); ?>
+    </title>
+
+    <link rel="icon"
+      type="image/png"
+      sizes="32x32"
+      href="/distributor/assets/images/favicon.ico?v=1">
+
+<link rel="shortcut icon"
+      href="/distributor/assets/images/favicon.ico?v=1"><link rel="manifest"
+      href="manifest.webmanifest?v=4"><?php render_frontend_config_script(); ?>
+
+    <script src="assets/js/runtime.js"></script>
+
+    <?php foreach ($headStyles as $styleUrl): ?>
+        <link
+            rel="stylesheet"
+            href="<?php echo htmlspecialchars($styleUrl, ENT_QUOTES, 'UTF-8'); ?>"
+        >
+    <?php endforeach; ?>
+
+    <link
+        rel="stylesheet"
+        href="assets/css/style.css"
+    >
+
+    <script
+        src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"
+        defer
+    ></script>
+
+    <?php foreach ($headScripts as $scriptUrl): ?>
+        <script
+            src="<?php echo htmlspecialchars($scriptUrl, ENT_QUOTES, 'UTF-8'); ?>"
+        ></script>
+    <?php endforeach; ?>
+
+</head>
+
+<body>
+
+<div class="app-shell">
+
+    <?php require __DIR__ . '/include/sidebar.php'; ?>
+
+    <main class="main-stage">
+
+        <?php require __DIR__ . '/include/topbar.php'; ?>
+
+        <section class="page-content">
+
+            <script src="assets/js/toaster.js"></script>
+            <script src="assets/js/app.js"></script>
+            <script src="assets/js/theme.js"></script>
+            <script src="assets/js/layout.js"></script>
+            <script src="assets/js/global-select.js"></script>
+            <script src="assets/js/datatable.js"></script>
+
+
+            <div class="page-head">
+
+                <div>
+
+                    <h1>
+                        Employee List
+                    </h1>
+
+                    <p>
+                        Employee records, login accounts and role assignment.
+                    </p>
+
+                </div>
+
+
+                <a
+                    class="btn btn-primary"
+                    id="addButton"
+                    href="employee-form.php"
+                >
+                    <i data-lucide="user-plus"></i>
+                    Add Employee
+                </a>
+
+            </div>
+
+
+            <div
+                class="row row-cols-2 row-cols-md-4 g-3 mb-3"
+            >
+
+                <div class="col">
+
+                    <div class="card h-100">
+
+                        <div class="card-body">
+
+                            <div
+                                class="d-flex align-items-center gap-3"
+                            >
+
+                                <span class="kpi-icon blue">
+                                    <i data-lucide="users"></i>
+                                </span>
+
+                                <div>
+
+                                    <div class="kpi-label">
+                                        Total Employees
+                                    </div>
+
+                                    <div
+                                        class="kpi-value"
+                                        id="kpiTotal"
+                                    >
+                                        0
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <div class="col">
+
+                    <div class="card h-100">
+
+                        <div class="card-body">
+
+                            <div
+                                class="d-flex align-items-center gap-3"
+                            >
+
+                                <span class="kpi-icon green">
+                                    <i data-lucide="user-check"></i>
+                                </span>
+
+                                <div>
+
+                                    <div class="kpi-label">
+                                        Active Employees
+                                    </div>
+
+                                    <div
+                                        class="kpi-value"
+                                        id="kpiActive"
+                                    >
+                                        0
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <div class="col">
+
+                    <div class="card h-100">
+
+                        <div class="card-body">
+
+                            <div
+                                class="d-flex align-items-center gap-3"
+                            >
+
+                                <span class="kpi-icon orange">
+                                    <i data-lucide="user-x"></i>
+                                </span>
+
+                                <div>
+
+                                    <div class="kpi-label">
+                                        Inactive Employees
+                                    </div>
+
+                                    <div
+                                        class="kpi-value"
+                                        id="kpiInactive"
+                                    >
+                                        0
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <div class="col">
+
+                    <div class="card h-100">
+
+                        <div class="card-body">
+
+                            <div
+                                class="d-flex align-items-center gap-3"
+                            >
+
+                                <span class="kpi-icon teal">
+                                    <i data-lucide="key-round"></i>
+                                </span>
+
+                                <div>
+
+                                    <div class="kpi-label">
+                                        Login Accounts
+                                    </div>
+
+                                    <div
+                                        class="kpi-value"
+                                        id="kpiLogin"
+                                    >
+                                        0
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <div class="card table-card">
+
+                <div class="card-header d-block">
+
+                    <div
+                        class="row row-cols-1 row-cols-md-2 row-cols-xl-4 g-2 align-items-end"
+                    >
+
+                        <div class="col">
+
+                            <div class="field mb-0">
+
+                                <label
+                                    class="form-label"
+                                    for="employeeSearch"
+                                >
+                                    Search
+                                </label>
+
+                                <input
+                                    class="form-control"
+                                    id="employeeSearch"
+                                    type="text"
+                                    autocomplete="off"
+                                    placeholder="Code, employee, contact, username..."
+                                >
+
+                            </div>
+
+                        </div>
+
+
+                        <div
+                            class="col"
+                            id="branchFilterField"
+                        >
+
+                            <div class="field mb-0">
+
+                                <label
+                                    class="form-label"
+                                    for="branchFilter"
+                                >
+                                    Branch
+                                </label>
+
+                                <select
+                                    class="form-select"
+                                    id="branchFilter"
+                                    data-global-select
+                                    data-placeholder="All Branches"
+                                >
+                                    <option value="">
+                                        All Branches
+                                    </option>
+                                </select>
+
+                            </div>
+
+                        </div>
+
+
+                        <div class="col">
+
+                            <div class="field mb-0">
+
+                                <label
+                                    class="form-label"
+                                    for="roleFilter"
+                                >
+                                    Role
+                                </label>
+
+                                <select
+                                    class="form-select"
+                                    id="roleFilter"
+                                    data-global-select
+                                    data-placeholder="All Roles"
+                                >
+                                    <option value="">
+                                        All Roles
+                                    </option>
+                                </select>
+
+                            </div>
+
+                        </div>
+
+
+                        <div class="col">
+
+                            <div class="field mb-0">
+
+                                <label
+                                    class="form-label"
+                                    for="statusFilter"
+                                >
+                                    Status
+                                </label>
+
+                                <select
+                                    class="form-select"
+                                    id="statusFilter"
+                                    data-global-select
+                                    data-placeholder="All Status"
+                                >
+
+                                    <option value="">
+                                        All Status
+                                    </option>
+
+                                    <option value="1">
+                                        Active
+                                    </option>
+
+                                    <option value="0">
+                                        Inactive
+                                    </option>
+
+                                </select>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <div class="table-scroll">
+
+                    <table
+                        id="employeeTable"
+                        class="display data-table"
+                        style="width:100%"
+                    >
+
+                        <thead>
+
+                            <tr>
+
+                                <th>
+                                    Code
+                                </th>
+
+                                <th>
+                                    Employee
+                                </th>
+
+                                <th>
+                                    Branch
+                                </th>
+
+                                <th>
+                                    Role
+                                </th>
+
+                                <th>
+                                    Username
+                                </th>
+
+                                <th>
+                                    Contact
+                                </th>
+
+                                <th>
+                                    Status
+                                </th>
+
+                                <th>
+                                    Actions
+                                </th>
+
+                            </tr>
+
+                        </thead>
+
+                    </table>
+
+                </div>
+
+            </div>
+
+
+<script>
+(function (
+    $,
+    window,
+    document
+) {
+
+    "use strict";
+
+
+    if (
+        !window.AppDataTable ||
+        !AppDataTable.ensureAvailable()
+    ) {
+        return;
+    }
+
+
+    var table =
+        null;
+
+    var searchTimer =
+        null;
+
+    var listActions =
+        [];
+
+    var formActions =
+        [];
+
+    var branches =
+        [];
+
+    var roles =
+        [];
+
+    var currentUser =
+        {};
+
+    var branchSelect =
+        null;
+
+    var roleSelect =
+        null;
+
+    var statusSelect =
+        null;
+
+    var has =
+        AppDataTable.has;
+
+
+    function esc(value) {
+
+        return $("<div>")
+            .text(
+                value == null
+                    ? ""
+                    : String(value)
+            )
+            .html();
+
+    }
+
+
+    function setSummary(summary) {
+
+        summary =
+            summary || {};
+
+
+        document
+            .getElementById(
+                "kpiTotal"
+            )
+            .textContent =
+                Number(
+                    summary.total_employees || 0
+                )
+                .toLocaleString(
+                    "en-IN"
+                );
+
+
+        document
+            .getElementById(
+                "kpiActive"
+            )
+            .textContent =
+                Number(
+                    summary.active_employees || 0
+                )
+                .toLocaleString(
+                    "en-IN"
+                );
+
+
+        document
+            .getElementById(
+                "kpiInactive"
+            )
+            .textContent =
+                Number(
+                    summary.inactive_employees || 0
+                )
+                .toLocaleString(
+                    "en-IN"
+                );
+
+
+        document
+            .getElementById(
+                "kpiLogin"
+            )
+            .textContent =
+                Number(
+                    summary.login_accounts || 0
+                )
+                .toLocaleString(
+                    "en-IN"
+                );
+
+    }
+
+
+    function selectedValue(id) {
+
+        var element =
+            document.getElementById(
+                id
+            );
+
+
+        return element
+            ? String(
+                element.value || ""
+            )
+            : "";
+
+    }
+
+
+    function branchItems() {
+
+        return branches.map(
+            function (branch) {
+
+                return {
+                    value:
+                        String(
+                            branch.id
+                        ),
+
+                    text:
+                        [
+                            branch.company_name,
+                            branch.branch_name
+                        ]
+                            .filter(Boolean)
+                            .join(" — ")
+                };
+
+            }
+        );
+
+    }
+
+
+    function roleItemsForBranch(
+        branchId
+    ) {
+
+        var branch =
+            null;
+
+
+        if (branchId !== "") {
+
+            branch =
+                branches.find(
+                    function (row) {
+
+                        return (
+                            String(
+                                row.id
+                            ) ===
+                            String(
+                                branchId
+                            )
+                        );
+
+                    }
+                ) || null;
+
+        }
+
+
+        return roles
+            .filter(
+                function (role) {
+
+                    if (!branch) {
+                        return true;
+                    }
+
+
+                    return (
+                        Number(
+                            role.company_id
+                        ) ===
+                        Number(
+                            branch.company_id
+                        )
+                    );
+
+                }
+            )
+            .map(
+                function (role) {
+
+                    var prefix =
+                        Number(
+                            currentUser.role_type || 0
+                        ) === 2 &&
+                        role.company_name
+                            ? role.company_name +
+                              " — "
+                            : "";
+
+
+                    return {
+                        value:
+                            String(
+                                role.id
+                            ),
+
+                        text:
+                            prefix +
+                            (
+                                role.role_name ||
+                                "-"
+                            )
+                    };
+
+                }
+            );
+
+    }
+
+
+    function rebuildRoleFilter() {
+
+        if (!roleSelect) {
+            return;
+        }
+
+
+        roleSelect.setOptions(
+            roleItemsForBranch(
+                selectedValue(
+                    "branchFilter"
+                )
+            ),
+            ""
+        );
+
+    }
+
+
+    function applyCurrentUser() {
+
+        var field =
+            document.getElementById(
+                "branchFilterField"
+            );
+
+
+        if (
+            Number(
+                currentUser.role_type || 0
+            ) === 2
+        ) {
+
+            field.classList.remove(
+                "d-none"
+            );
+
+        } else {
+
+            field.classList.add(
+                "d-none"
+            );
+
+        }
+
+    }
+
+
+    function requestParams(data) {
+
+        var params =
+            new URLSearchParams();
+
+
+        params.set(
+            "datatable",
+            "1"
+        );
+
+        params.set(
+            "draw",
+            data.draw
+        );
+
+        params.set(
+            "start",
+            data.start
+        );
+
+        params.set(
+            "length",
+            data.length
+        );
+
+        params.set(
+            "search[value]",
+            data.search.value || ""
+        );
+
+
+        var branchId =
+            selectedValue(
+                "branchFilter"
+            );
+
+        var roleId =
+            selectedValue(
+                "roleFilter"
+            );
+
+        var status =
+            selectedValue(
+                "statusFilter"
+            );
+
+
+        if (branchId !== "") {
+
+            params.set(
+                "branch_id",
+                branchId
+            );
+
+        }
+
+
+        if (roleId !== "") {
+
+            params.set(
+                "role_id",
+                roleId
+            );
+
+        }
+
+
+        if (status !== "") {
+
+            params.set(
+                "status",
+                status
+            );
+
+        }
+
+
+        if (
+            data.order &&
+            data.order[0]
+        ) {
+
+            params.set(
+                "order[0][column]",
+                data.order[0].column
+            );
+
+            params.set(
+                "order[0][dir]",
+                data.order[0].dir
+            );
+
+        }
+
+
+        return params;
+
+    }
+
+
+    function initTable() {
+
+        table =
+            AppDataTable.init(
+                "#employeeTable",
+                {
+
+                    serverSide:
+                        true,
+
+                    searching:
+                        true,
+
+                    searchDelay:
+                        350,
+
+                    appSearch:
+                        false,
+
+                    appLoaderText:
+                        "Loading employees...",
+
+                    pageLength:
+                        10,
+
+                    lengthMenu: [
+                        [
+                            10,
+                            25,
+                            50,
+                            100
+                        ],
+                        [
+                            10,
+                            25,
+                            50,
+                            100
+                        ]
+                    ],
+
+                    order:
+                        [],
+
+                    scrollX:
+                        false,
+
+                    autoWidth:
+                        false,
+
+
+                    buttons: [
+
+                        {
+                            extend:
+                                "copyHtml5",
+
+                            text:
+                                "Copy",
+
+                            title:
+                                "Employee List",
+
+                            action:
+                                AppDataTable
+                                    .serverSideExportAction,
+
+                            exportOptions: {
+                                columns:
+                                    [
+                                        0,
+                                        1,
+                                        2,
+                                        3,
+                                        4,
+                                        5,
+                                        6
+                                    ]
+                            }
+                        },
+
+                        {
+                            extend:
+                                "csvHtml5",
+
+                            text:
+                                "CSV",
+
+                            title:
+                                "Employee List",
+
+                            action:
+                                AppDataTable
+                                    .serverSideExportAction,
+
+                            exportOptions: {
+                                columns:
+                                    [
+                                        0,
+                                        1,
+                                        2,
+                                        3,
+                                        4,
+                                        5,
+                                        6
+                                    ]
+                            }
+                        },
+
+                        {
+                            extend:
+                                "excelHtml5",
+
+                            text:
+                                "Excel",
+
+                            title:
+                                "Employee List",
+
+                            action:
+                                AppDataTable
+                                    .serverSideExportAction,
+
+                            exportOptions: {
+                                columns:
+                                    [
+                                        0,
+                                        1,
+                                        2,
+                                        3,
+                                        4,
+                                        5,
+                                        6
+                                    ]
+                            }
+                        },
+
+                        {
+                            extend:
+                                "pdfHtml5",
+
+                            text:
+                                "PDF",
+
+                            title:
+                                "Employee List",
+
+                            orientation:
+                                "landscape",
+
+                            pageSize:
+                                "A4",
+
+                            action:
+                                AppDataTable
+                                    .serverSideExportAction,
+
+                            exportOptions: {
+                                columns:
+                                    [
+                                        0,
+                                        1,
+                                        2,
+                                        3,
+                                        4,
+                                        5,
+                                        6
+                                    ]
+                            }
+                        },
+
+                        {
+                            extend:
+                                "print",
+
+                            text:
+                                "Print",
+
+                            title:
+                                "Employee List",
+
+                            action:
+                                AppDataTable
+                                    .serverSideExportAction,
+
+                            exportOptions: {
+                                columns:
+                                    [
+                                        0,
+                                        1,
+                                        2,
+                                        3,
+                                        4,
+                                        5,
+                                        6
+                                    ]
+                            }
+                        }
+
+                    ],
+
+
+                    ajax:
+                        function (
+                            data,
+                            callback
+                        ) {
+
+                            App.api(
+                                "api/employees.php?" +
+                                requestParams(
+                                    data
+                                )
+                                .toString()
+                            )
+                            .then(
+                                function (result) {
+
+                                    listActions =
+                                        (
+                                            result.data.list_actions ||
+                                            []
+                                        )
+                                        .map(Number);
+
+
+                                    formActions =
+                                        (
+                                            result.data.form_actions ||
+                                            []
+                                        )
+                                        .map(Number);
+
+
+                                    setSummary(
+                                        result.data.summary
+                                    );
+
+
+                                    document
+                                        .getElementById(
+                                            "addButton"
+                                        )
+                                        .style
+                                        .display =
+                                            has(
+                                                formActions,
+                                                2
+                                            )
+                                                ? "inline-flex"
+                                                : "none";
+
+
+                                    AppDataTable
+                                        .applyExportPermissions(
+                                            table,
+                                            listActions
+                                        );
+
+
+                                    callback(
+                                        result.data.datatable
+                                    );
+
+                                }
+                            )
+                            .catch(
+                                function (error) {
+
+                                    setSummary(
+                                        {}
+                                    );
+
+
+                                    App.showError(
+                                        error,
+                                        "Unable to load employees."
+                                    );
+
+
+                                    callback(
+                                        {
+                                            draw:
+                                                data.draw,
+
+                                            recordsTotal:
+                                                0,
+
+                                            recordsFiltered:
+                                                0,
+
+                                            data:
+                                                []
+                                        }
+                                    );
+
+                                }
+                            );
+
+                        },
+
+
+                    columns: [
+
+                        {
+                            data:
+                                "employee_code",
+
+                            defaultContent:
+                                "-"
+                        },
+
+                        {
+                            data: "name",
+                            defaultContent: "-",
+                            render: function (data, type, row) {
+                                var name = String(data || "-");
+                                if (type !== "display") return name;
+                                var line = String(row.line_name || "");
+                                return esc(name) + (line ? '<div class="text-muted small">Line: ' + esc(line) + '</div>' : '');
+                            }
+                        },
+
+                        {
+                            data:
+                                null,
+
+                            render:
+                                function (
+                                    data,
+                                    type,
+                                    row
+                                ) {
+
+                                    var value =
+                                        [
+                                            row.company_name,
+                                            row.branch_name
+                                        ]
+                                            .filter(Boolean)
+                                            .join(" — ")
+                                        || "-";
+
+
+                                    return (
+                                        type ===
+                                        "display"
+                                    )
+                                        ? esc(value)
+                                        : value;
+
+                                }
+                        },
+
+                        {
+                            data:
+                                "role_name",
+
+                            defaultContent:
+                                "-"
+                        },
+
+                        {
+                            data:
+                                "username",
+
+                            defaultContent:
+                                "-"
+                        },
+
+                        {
+                            data:
+                                null,
+
+                            orderable:
+                                false,
+
+                            render:
+                                function (
+                                    data,
+                                    type,
+                                    row
+                                ) {
+
+                                    var value =
+                                        [
+                                            row.email,
+                                            row.mobile
+                                        ]
+                                            .filter(Boolean)
+                                            .join(" · ")
+                                        || "-";
+
+
+                                    return (
+                                        type ===
+                                        "display"
+                                    )
+                                        ? esc(value)
+                                        : value;
+
+                                }
+                        },
+
+                        {
+                            data:
+                                "status",
+
+                            render:
+                                function (
+                                    value,
+                                    type
+                                ) {
+
+                                    if (
+                                        type !==
+                                        "display"
+                                    ) {
+
+                                        return Number(
+                                            value
+                                        );
+
+                                    }
+
+
+                                    return (
+                                        Number(
+                                            value
+                                        ) === 1
+                                    )
+                                        ? '<span class="dt-status active">Active</span>'
+                                        : '<span class="dt-status inactive">Inactive</span>';
+
+                                }
+                        },
+
+                        {
+                            data:
+                                null,
+
+                            orderable:
+                                false,
+
+                            searchable:
+                                false,
+
+                            className:
+                                "table-action-icons",
+
+                            render:
+                                function (
+                                    data,
+                                    type,
+                                    row
+                                ) {
+
+                                    if (
+                                        type !==
+                                        "display"
+                                    ) {
+
+                                        return "";
+
+                                    }
+
+
+                                    if (
+                                        has(
+                                            formActions,
+                                            3
+                                        )
+                                    ) {
+
+                                        return App
+                                            .iconActionHtml(
+                                                {
+                                                    href:
+                                                        row.edit_url,
+
+                                                    icon:
+                                                        "pencil",
+
+                                                    label:
+                                                        "Edit employee"
+                                                }
+                                            );
+
+                                    }
+
+
+                                    return (
+                                        '<span class="muted">' +
+                                        'View only' +
+                                        '</span>'
+                                    );
+
+                                }
+                        }
+
+                    ],
+
+
+                    language: {
+
+                        emptyTable:
+                            "No employees found.",
+
+                        zeroRecords:
+                            "No matching employees found.",
+
+                        processing:
+                            "Loading employees..."
+
+                    },
+
+
+                    drawCallback:
+                        function () {
+
+                            if (
+                                window.lucide
+                            ) {
+
+                                window.lucide
+                                    .createIcons();
+
+                            }
+
+                        }
+
+                }
+            );
+
+    }
+
+
+    async function boot() {
+
+        try {
+
+            var response =
+                await App.api(
+                    "api/employees.php?list_options=1"
+                );
+
+
+            var data =
+                response.data || {};
+
+
+            branches =
+                data.branches || [];
+
+
+            roles =
+                data.roles || [];
+
+
+            currentUser =
+                data.current_user || {};
+
+
+            branchSelect =
+                GlobalSelect.init(
+                    "#branchFilter",
+                    {
+                        placeholder:
+                            "All Branches"
+                    }
+                );
+
+
+            var defaultBranch =
+                Number(
+                    currentUser.role_type || 0
+                ) === 2
+                    ? ""
+                    : String(
+                        currentUser.branch_id || ""
+                    );
+
+
+            branchSelect.setOptions(
+                branchItems(),
+                defaultBranch
+            );
+
+
+            roleSelect =
+                GlobalSelect.init(
+                    "#roleFilter",
+                    {
+                        placeholder:
+                            "All Roles"
+                    }
+                );
+
+
+            rebuildRoleFilter();
+
+
+            statusSelect =
+                GlobalSelect.init(
+                    "#statusFilter",
+                    {
+                        placeholder:
+                            "All Status"
+                    }
+                );
+
+
+            applyCurrentUser();
+
+
+            initTable();
+
+
+            if (
+                window.lucide
+            ) {
+
+                window.lucide
+                    .createIcons();
+
+            }
+
+        } catch (error) {
+
+            App.showError(
+                error,
+                "Unable to load Employee List filters."
+            );
+
+        }
+
+    }
+
+
+    document
+        .getElementById(
+            "employeeSearch"
+        )
+        .addEventListener(
+            "input",
+            function () {
+
+                var field =
+                    this;
+
+
+                clearTimeout(
+                    searchTimer
+                );
+
+
+                searchTimer =
+                    setTimeout(
+                        function () {
+
+                            if (table) {
+
+                                table
+                                    .search(
+                                        field.value.trim()
+                                    )
+                                    .draw();
+
+                            }
+
+                        },
+                        350
+                    );
+
+            }
+        );
+
+
+    document
+        .getElementById(
+            "branchFilter"
+        )
+        .addEventListener(
+            "change",
+            function () {
+
+                rebuildRoleFilter();
+
+
+                if (table) {
+
+                    table.ajax
+                        .reload(
+                            null,
+                            true
+                        );
+
+                }
+
+            }
+        );
+
+
+    [
+        "roleFilter",
+        "statusFilter"
+    ]
+    .forEach(
+        function (id) {
+
+            document
+                .getElementById(
+                    id
+                )
+                .addEventListener(
+                    "change",
+                    function () {
+
+                        if (table) {
+
+                            table.ajax
+                                .reload(
+                                    null,
+                                    true
+                                );
+
+                        }
+
+                    }
+                );
+
+        }
+    );
+
+
+    boot();
+
+})(
+    window.jQuery,
+    window,
+    document
+);
+</script>
+
+        </section>
+
+        <?php require __DIR__ . '/include/footer.php'; ?>
+
+    </main>
+
+</div>
+
+
+<script>
+if (window.lucide) {
+    window.lucide.createIcons();
+}
+</script>
+
+</body>
+</html>
