@@ -44,6 +44,48 @@
         return node;
     }
 
+
+    /* Shared responsive list cards, maintained inside datatable.js.
+       Applies each table's own <th> labels after every draw; no extra script. */
+    function syncResponsiveLabels(tableElement) {
+        if (!tableElement || tableElement.nodeName !== "TABLE" ||
+            tableElement.getAttribute("data-no-responsive") === "1") return;
+
+        // DataTables can move, hide or clone THEAD after initialization.
+        // Read the original DataTables column definitions first.
+        var labels = [];
+        if ($ && $.fn && $.fn.dataTable && $.fn.dataTable.isDataTable(tableElement)) {
+            try {
+                var api = $(tableElement).DataTable();
+                api.columns().every(function (index) {
+                    var cell = this.header();
+                    var label = cell ? (cell.getAttribute("data-label") || cell.textContent || "") : "";
+                    labels[index] = label.replace(/\s+/g, " ").trim();
+                });
+            } catch (ignore) { /* Allow plain HTML tables, too. */ }
+        }
+        if (!labels.length && tableElement.tHead && tableElement.tHead.rows.length) {
+            var headerRow = tableElement.tHead.rows[tableElement.tHead.rows.length - 1];
+            Array.prototype.forEach.call(headerRow.cells, function (cell, index) {
+                labels[index] = (cell.getAttribute("data-label") || cell.textContent || "")
+                    .replace(/\s+/g, " ").trim();
+            });
+        }
+        if (!tableElement.tBodies.length) return;
+        Array.prototype.forEach.call(tableElement.tBodies[0].rows, function (row) {
+            if (row.classList.contains("child")) return;
+            Array.prototype.forEach.call(row.cells, function (cell, index) {
+                if (cell.tagName !== "TD" || cell.colSpan !== 1) return;
+                var label = labels[index] || cell.getAttribute("data-label") || "Column " + (index + 1);
+                cell.setAttribute("data-label", label);
+            });
+        });
+    }
+
+    function syncAllResponsiveLabels() {
+        document.querySelectorAll(".app-datatable table, table.data-table, table.dataTable").forEach(syncResponsiveLabels);
+    }
+
     function buildShell(tableElement, options) {
         var existing = tableElement.closest(".app-datatable");
         if (existing && existing._appControls) return existing._appControls;
@@ -269,6 +311,7 @@
         table.on("draw", function () {
             hideLoader(controls);
             renderFooter(table, controls);
+            syncResponsiveLabels(table.table().node());
             if (window.lucide && typeof window.lucide.createIcons === "function") window.lucide.createIcons();
         });
 
@@ -422,7 +465,18 @@
         bindControls(table, controls, merged);
         bindResponsiveAdjust(table);
         renderFooter(table, controls);
+        syncResponsiveLabels(tableElement);
         return table;
+    }
+
+    // Also support list pages that initialize jQuery DataTables directly.
+    $(document).on("draw.dt", function (event, settings) {
+        if (settings && settings.nTable) syncResponsiveLabels(settings.nTable);
+    });
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", syncAllResponsiveLabels);
+    } else {
+        syncAllResponsiveLabels();
     }
 
     window.AppDataTable = {

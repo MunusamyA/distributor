@@ -656,7 +656,7 @@ $pageTitle = 'Sales Billing';
     </div>
 </div>
 <script src="assets/js/toaster.js"></script>
-<script src="assets/js/app.js"></script>
+<script src="assets/js/app.js"></script><script src="assets/js/automobile-local-thermal.js"></script>
 <script src="assets/js/theme.js"></script>
 <script src="assets/js/global-select.js"></script>
 <script src="assets/js/validation.js"></script>
@@ -1946,11 +1946,11 @@ $pageTitle = 'Sales Billing';
         // Product/Category/Brand/All Products promotions can be previewed as
         // soon as an item is entered. Sales Type-scoped offers still require
         // a selected customer; the API enforces this independently.
-        if (!state.lines.length || !$('invoiceDate').value || state.lines.some(l=>effectivePieces(l)<=0)) return null;
+        if (!state.lines.length || !$('invoiceDate').value || !state.lines.some(l=>effectivePieces(l)>0)) return null;
         if(!hasPricingContext() && state.lines.some(l=>l.autoRate!==false && !l.itemRef))return null;
         const customerRef = state.selectedCustomer?.ref || '';
         return {
-            action:'promotion_preview',
+            action:'promotion_preview',allow_partial_profit:1,
             ...(customerRef ? {customer_ref:customerRef} : {}),
             document_date:$('invoiceDate').value,document_type:state.documentType,
             ...(customerRef && selectedPricingType()>0 ? {sales_type_ref:String(selectedPricingType())} : {}),
@@ -1990,10 +1990,11 @@ $pageTitle = 'Sales Billing';
         $('salesPromotionStatus').textContent='Checking…';
         promotionTimer=setTimeout(async()=>{
             try{
-                const response=await App.api('api/sales.php',{method:'POST',body:payload});
+                let timeoutId;const response=await Promise.race([App.api('api/sales.php',{method:'POST',body:payload}),new Promise((_,reject)=>{timeoutId=setTimeout(()=>reject(new Error('Pricing check timed out. Click Recheck stock / prices.')),30000);})]).finally(()=>clearTimeout(timeoutId));
                 if(seq!==promotionSeq)return;
                 promotionPreview=response.data||{};promotionPreviewKey=key;promotionFailedKey='';
                 $('promotionDiscount').value=Number(promotionPreview.promotion_discount||0).toFixed(2);
+                if(promotionPreview.partial_profit){$('promotionDiscount').value='0.00';$('salesPromotionStatus').textContent='Stock / pricing check: '+(promotionPreview.full_error||'Some items are invalid.');recalculate();return;}
                 const offers=promotionPreview.offers||[];
                 const rewards=promotionPreview.gifts||[];
                 const rewardCount=rewards.length;
@@ -2017,7 +2018,7 @@ $pageTitle = 'Sales Billing';
     }
     function verifiedBatchPreview(){
         const payload=promoPayload();
-        return payload && promotionPreview && promotionPreviewKey===JSON.stringify(payload) ? promotionPreview : null;
+        return payload && promotionPreview && !promotionPreview.partial_profit && promotionPreviewKey===JSON.stringify(payload) ? promotionPreview : null;
     }
     function batchPreviewRequired(){
         return Boolean(state.selectedCustomer?.ref) && state.lines.some(l=>!l.itemRef && (state.documentType>=4 || Number(l.product.track_batch)===1 || l.autoRate!==false));
@@ -2716,7 +2717,9 @@ $pageTitle = 'Sales Billing';
             <button type="button" role="menuitem" data-paper="A4" data-orientation="L" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A4 · Landscape <span style="float:right;font-size:11px;opacity:.65;">Default</span></button>
             <button type="button" role="menuitem" data-paper="A4" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A4 · Portrait</button>
             <button type="button" role="menuitem" data-paper="A5" data-orientation="L" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A5 · Landscape</button>
-            <button type="button" role="menuitem" data-paper="A5" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A5 · Portrait</button>`;
+            <button type="button" role="menuitem" data-paper="A5" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A5 · Portrait</button>
+            <button type="button" role="menuitem" data-paper="T58" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">58mm · Thermal (.NET)</button>
+            <button type="button" role="menuitem" data-paper="T80" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">80mm · Thermal (.NET)</button>`;
         document.body.appendChild(menu);
 
         const closeMenu = () => {
@@ -2746,6 +2749,13 @@ $pageTitle = 'Sales Billing';
             }
             // Submit directly to the FPDF endpoint. No HTML print preview or modal.
             // The token stays in the POST body and is never added to the URL.
+            if(window.AutoLocalThermal.isThermal(choice.dataset.paper)){
+                closeMenu();
+                window.AutoLocalThermal.printSaved(selectedRef,choice.dataset.paper).then(result=>{
+                    if(window.showToast)showToast('Thermal print sent to '+result.printer,{type:'success'});
+                }).catch(error=>{if(window.showToast)showToast(error.message,{type:'error',duration:7});else alert(error.message);});
+                return;
+            }
             const form = document.createElement('form');
             form.method = 'POST';
             form.action = 'sales-print.php';
@@ -2924,7 +2934,7 @@ $pageTitle = 'Sales Billing';
     }
     // Never display stale or estimated profit while the current server allocation is pending.
     let salesMarginAllowed=false;
-    function currentProfitPreview(){return verifiedBatchPreview();}
+    function currentProfitPreview(){const payload=promoPayload();return payload&&promotionPreview&&promotionPreviewKey===JSON.stringify(payload)?promotionPreview:null;}
     function profitNet(r){return number(r.profit_detail?.net??r.taxable);}
     function verifiedProfitRow(r){const d=r.profit_detail;return d?.verified===true&&d.estimated!==true&&d.cost!=null&&d.net!=null&&Number.isFinite(Number(d.cost))&&Number.isFinite(Number(d.net));}
     function paintSalesMargins(){
@@ -2937,20 +2947,21 @@ $pageTitle = 'Sales Billing';
             const net=rows.reduce((sum,r)=>sum+profitNet(r),0),cost=rows.reduce((sum,r)=>sum+number(r.profit_detail?.cost),0);
             const profit=round2(net-cost),margin=known&&net>0?profit/net*100:null;
             el.textContent=margin===null?'—':margin.toFixed(2)+'%';
-            el.title=known?'Actual markup: '+(cost>0?(profit/cost*100).toFixed(2)+'%':'—')+' · Gross profit: '+rupees(profit)+' · '+[...new Set(rows.map(r=>r.profit_detail?.cost_source).filter(Boolean))].join('; '):'Awaiting verified allocation and purchase cost';
+            el.title=known?(preview.partial_profit?'Valid items only; final invoice may differ. ':'')+'Actual markup: '+(cost>0?(profit/cost*100).toFixed(2)+'%':'—')+' · Gross profit: '+rupees(profit)+' · '+[...new Set(rows.map(r=>r.profit_detail?.cost_source).filter(Boolean))].join('; '):'Awaiting verified allocation and purchase cost';
             el.dataset.marginState=margin===null?'':profit>0?'profit':profit<0?'loss':'zero';
         });
         if(!$('salesProfitModal').hidden)paintLiveProfit(preview);
     }
     function paintLiveProfit(preview){
         const rows=preview?.items||[];const total=rows.reduce((sum,r)=>sum+profitNet(r),0);
-        const known=rows.length>0&&rows.every(verifiedProfitRow)&&preview.gift_cost!=null&&preview.gift_estimated!==true;
+        const known=rows.length>0&&rows.every(verifiedProfitRow)&&preview.gift_cost!=null&&preview.gift_estimated!==true&&!preview.profit_tax_deferred;
         const cost=known?round2(rows.reduce((sum,r)=>sum+number(r.profit_detail.cost),0)+number(preview.gift_cost)):null;
         const profit=known?round2(total-cost):null;
-        $('spSales').textContent=preview&&!preview.tax_preview_deferred?salesProfitMoney(total):'—';$('spCost').textContent=salesProfitMoney(cost);$('spProfit').textContent=salesProfitMoney(profit);
+        $('spSales').textContent=preview&&!preview.profit_tax_deferred?salesProfitMoney(total):'—';$('spCost').textContent=salesProfitMoney(cost);$('spProfit').textContent=salesProfitMoney(profit);
         $('spMargin').textContent=known&&total>0?(profit/total*100).toFixed(2)+'%':'—';
-        $('salesProfitMessage').textContent=!preview?'Checking…':!known?'Purchase cost unavailable.':'';
-        $('salesProfitRows').innerHTML=rows.map(r=>{const l=state.lines[Number(r.source_index)],d=r.profit_detail||{},valid=verifiedProfitRow(r),b=(r.allocations||[]).map(a=>a.batch_no+' × '+a.qty).join(', ');return '<tr><td>'+esc(l?.product.product_name||'Product')+(state.showBatchColumn!==false&&b?'<br><small>'+esc(b)+'</small>':'')+'</td><td>'+esc(l?.product.brand_name||'—')+'</td><td class="text-end">'+esc(salesProfitMoney(preview.tax_preview_deferred?null:profitNet(r)))+'</td><td class="text-end">'+esc(salesProfitMoney(valid?d.cost:null))+'</td><td class="text-end">'+esc(salesProfitMoney(valid?d.profit:null))+'</td><td>'+esc(valid?(d.cost_source||'Verified purchase cost'):'Unverified')+'</td></tr>';}).join('')||'<tr><td colspan="6">No verified allocation.</td></tr>';
+        $('salesProfitMessage').textContent=!preview?(promotionFailedKey?($('salesPromotionStatus').textContent||'Unable to verify profit.'):promotionRequestKey?'Checking…':'Select customer and enter valid quantities.'): (preview.partial_profit?'Valid items only. Invoice cannot post: '+preview.full_error+' ': '')+(preview.profit_tax_deferred?'GST details required.':!known?'Purchase cost unavailable.':preview.tax_preview_deferred?'GST state codes required before posting.':'');
+        $('salesProfitRows').innerHTML=rows.map(r=>{const l=state.lines[Number(r.source_index)],d=r.profit_detail||{},valid=verifiedProfitRow(r),b=(r.allocations||[]).map(a=>a.batch_no+' × '+a.qty).join(', ');return '<tr><td>'+esc(l?.product.product_name||'Product')+(state.showBatchColumn!==false&&b?'<br><small>'+esc(b)+'</small>':'')+'</td><td>'+esc(l?.product.brand_name||'—')+'</td><td class="text-end">'+esc(salesProfitMoney(preview.profit_tax_deferred?null:profitNet(r)))+'</td><td class="text-end">'+esc(salesProfitMoney(valid?d.cost:null))+'</td><td class="text-end">'+esc(salesProfitMoney(valid?d.profit:null))+'</td><td>'+esc(valid?(d.cost_source||'Verified purchase cost'):'Unverified')+'</td></tr>';}).join('')||'<tr><td colspan="6">No verified allocation.</td></tr>';
+        if(preview?.partial_profit)for(const x of preview.excluded_items||[]){const l=state.lines[Number(x.source_index)];$('salesProfitRows').insertAdjacentHTML('beforeend','<tr><td>'+esc(l?.product.product_name||'Product')+'</td><td colspan="5">'+esc(x.message)+'</td></tr>');}
         if(preview?.gift_cost>0&&preview.gift_estimated!==true)$('salesProfitRows').insertAdjacentHTML('beforeend','<tr><td colspan="3">Promotional free stock</td><td class="text-end">'+esc(salesProfitMoney(preview.gift_cost))+'</td><td class="text-end">'+esc(salesProfitMoney(-preview.gift_cost))+'</td><td>Verified purchase cost</td></tr>');
     }
     async function initializeSalesProfitAccess(){
@@ -2971,6 +2982,7 @@ $pageTitle = 'Sales Billing';
         const dialog=$('salesProfitModal');
         if(!salesMarginAllowed)return;
         dialog.hidden=false;dialog.setAttribute('aria-hidden','false');
+        if(!currentProfitPreview()&&!promotionRequestKey&&!promotionFailedKey)schedulePromotionPreview();
         paintLiveProfit(currentProfitPreview());
     }
     function closeSalesProfit(){const d=$('salesProfitModal');d.hidden=true;d.setAttribute('aria-hidden','true');$('salesProfitButton').focus();}

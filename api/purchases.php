@@ -488,13 +488,13 @@ function purchase_options(int $branchId, array $context): array
 
     $amountMode = strtolower((string)app_setting('purchase_hsn_tax_column_mode', 'on', $branchId)) === 'off';
     return [
-        // Both modes receive branch-scoped last purchase defaults. OFF enables amount entry.
+        // Supplier history is requested separately for the selected supplier and product.
         'purchase_hsn_tax_column_mode' => $amountMode ? 'off' : 'on',
         'show_expiry_column' => strtolower((string)app_setting('show_expiry_column', 'on', $branchId)) === 'off' ? 'off' : 'on',
         'next_purchase_no' => purchase_number($branchId),
         'branch' => $context,
         'suppliers' => $suppliers,
-        'products' => purchase_product_options($branchId, true),
+        'products' => purchase_product_options($branchId, false),
         'accounts' => $accounts,
         'hsns' => $hsns,
     ];
@@ -512,7 +512,7 @@ function purchase_can_edit_selling_rates(array $user): bool
 // Validate and lock before any stock/payment writes (some legacy tables use MyISAM).
 // Batch prices are row-scoped. Never write a purchase override to Product Master.
 function purchase_require_transactional_batch_schema(PDO $pdo): void {
-    $bad=$pdo->query("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('product_batches','stock_transactions','supplier_payment_splits','account_transactions','product_batch_sales_prices') AND ENGINE<>'InnoDB'")->fetchAll(PDO::FETCH_COLUMN);
+    $bad=$pdo->query("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('branches','purchases','purchase_items','products','product_batches','stock_transactions','supplier_payments','supplier_payment_splits','supplier_payment_allocations','supplier_credit_allocations','account_transactions','product_batch_sales_prices','audit_logs') AND ENGINE<>'InnoDB'")->fetchAll(PDO::FETCH_COLUMN);
     if($bad)json_error('Convert transaction tables to InnoDB before posting: '.implode(', ',$bad),409);
     $pdo->query('SELECT id FROM product_batch_sales_prices LIMIT 0');
 }
@@ -1941,6 +1941,31 @@ function purchase_has_active_payment(PDO $pdo, int $purchaseId): bool
 }
 
 $method = request_method();
+
+if ($method === 'GET' && isset($_GET['supplier_history'])) {
+    $access = require_permission('purchase-list.php', ACTION_VIEW);
+    $branch = purchase_context($access['user'])['branch_id'];
+    $supplier = purchase_supplier_ref_id($_GET['supplier_ref'] ?? '');
+    purchase_supplier($branch, $supplier);
+    $product = purchase_product($branch, purchase_product_ref_id($_GET['product_ref'] ?? ''));
+    $stmt = db()->prepare('SELECT pi.primary_unit_id,pi.secondary_unit_id,pi.secondary_conversion,
+        pi.purchase_rate,pi.purchase_tax_type,pi.mrp,pi.mrp_unit_id,pi.hsn_id,p.purchase_date
+        FROM purchase_items pi JOIN purchases p ON p.id=pi.purchase_id
+        WHERE p.branch_id=? AND p.supplier_id=? AND p.status=1 AND pi.product_id=?
+        ORDER BY p.purchase_date DESC,p.id DESC,pi.id DESC LIMIT 1');
+    $stmt->execute([$branch,$supplier,$product['id']]);
+    $last=$stmt->fetch(PDO::FETCH_ASSOC);
+    $compatible=$last && (int)$last['primary_unit_id']===(int)$product['primary_unit_id']
+        && (int)$last['secondary_unit_id']===(int)$product['secondary_unit_id']
+        && abs((float)$last['secondary_conversion']-(float)$product['secondary_conversion'])<.000001;
+    // A rate in a different tax basis or HSN must not be silently reused.
+    $rateCompatible=$compatible && (int)$last['purchase_tax_type']===(int)$product['purchase_tax_type']
+        && (int)$last['hsn_id']===(int)$product['hsn_id'];
+    json_success('Supplier purchase history.', ['history'=>$compatible?[
+        'rate'=>$rateCompatible?(float)$last['purchase_rate']:null,
+        'mrp'=>(float)$last['mrp'],'mrp_unit_id'=>$last['mrp_unit_id']===null?null:(int)$last['mrp_unit_id'],
+        'purchase_date'=>$last['purchase_date']]:null]);
+}
 
 if ($method === 'GET' && isset($_GET['options'])) {
     $access = require_permission('purchase-list.php', ACTION_VIEW);

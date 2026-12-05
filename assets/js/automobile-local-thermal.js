@@ -3,15 +3,12 @@
   'use strict';
   const PREFIX = 'autoERP.thermal.';
   const isThermal = paper => paper === 'T58' || paper === 'T80';
-  const platform = () => {
-    const v = window.localStorage.getItem(PREFIX + 'platform');
-    return v === 'android' || v === 'windows' ? v : (/Android/i.test(navigator.userAgent) ? 'android' : 'windows');
-  };
+  const platform = () => 'windows';
   const platformName = () => platform() === 'android' ? 'Android local print service' : 'Windows .NET Universal Print Agent';
   const port = () => {
     const n = Number(window.localStorage.getItem(PREFIX + 'port') || 17892);
     if (!Number.isInteger(n) || n < 17891 || n > 17920)
-      throw new Error('Invalid local print port. Configure it under Settings → Invoice.');
+      throw new Error('Invalid local print port. Configure it under Settings → Invoice Templates.');
     return n;
   };
   // Deliberately no LAN or remote URL. 127.0.0.1 means the CURRENT device.
@@ -20,7 +17,7 @@
     const printerId = String(window.localStorage.getItem(PREFIX + 'printerId') || '').trim();
     const printerName = String(window.localStorage.getItem(PREFIX + 'printer') || '').trim();
     if (!printerId && !printerName)
-      throw new Error('Choose a thermal printer in Settings → Invoice → Load Printers.');
+      throw new Error('Choose a thermal printer in Settings → Invoice Templates → Load Printers.');
     return {printerType:'auto', autoResolve:true, printerName, ...(printerId ? {printerId} : {})};
   };
   const serviceHint = () => platform() === 'android'
@@ -67,17 +64,18 @@
     }
     return {success:true, copies:quantity, printer:printTarget.printerName||printTarget.printerId};
   }
-  async function printSaved(invoiceId, paper) {
-    const id = Number(invoiceId);
-    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('A saved invoice ID is required to print.');
-    if (!isThermal(paper)) throw new Error('Only 58mm/80mm invoices go to the local print service.');
-    // AUTHORIZATION/PERMISSIONS handled by existing ERP API. Never sent to localhost.
-    const response = await window.App.api('api/sales.php?action=thermal_print_commands&id='+encodeURIComponent(id)
-      +'&paper_size='+encodeURIComponent(paper));
-    const data = response && response.data || {};
-    if (!Array.isArray(data.commands) || data.commands.length === 0)
-      throw new Error('The ERP server returned no thermal receipt commands.');
-    return send(data.commands, paper, data.copies, 'sales-'+id);
+  let printing = false;
+  async function printSaved(ref, paper) {
+    if(printing) throw new Error('A thermal print is already in progress.');
+    if (typeof ref !== 'string' || !ref.startsWith('r1.')) throw new Error('A saved invoice reference is required.');
+    if (!isThermal(paper)) throw new Error('Select thermal paper.');
+    printing=true;
+    try {
+      target();
+      const response = await window.App.api('sales-print.php',{method:'POST',body:{ref,paper_size:paper,paper_orientation:'P',print_mode:'commands'}});
+      const data=response?.data||{};
+      return await send(data.commands,paper,data.copies,'sales');
+    } finally {printing=false;}
   }
   window.AutoLocalThermal = Object.freeze({isThermal, platform, platformName, port, origin, target, health, devices, send, printSaved});
 })(window);

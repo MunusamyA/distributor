@@ -1,6 +1,156 @@
 <?php
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/include/bootstrap.php';
+
+/* JSON invoice template validation (kept local to this endpoint). */
+function invoice_template_columns(): array {
+    return [
+        'no'=>['No',10,'C'], 'code'=>['Code',20,'L'], 'description'=>['Product / Service',80,'L'],
+        'qty'=>['Qty',17,'R'], 'unit'=>['Unit',17,'C'], 'rate'=>['Rate',25,'R'],
+        'discount'=>['Disc.',23,'R'], 'taxable'=>['Taxable',31,'R'],
+        'gst'=>['GST %',20,'R'], 'amount'=>['Amount',40,'R'],
+        'primary_qty'=>['Primary Qty',18,'R'],'secondary_qty'=>['Secondary Qty',18,'R'],
+        'secondary_unit'=>['Secondary Unit',18,'C'],'batch'=>['Batch',22,'L'],'hsn'=>['HSN',20,'L'],
+        'cgst'=>['CGST',23,'R'],'sgst'=>['SGST',23,'R'],'igst'=>['IGST',23,'R'],'tax_amount'=>['GST Amount',25,'R']
+    ];
+}
+function automobile_thermal_normalize(array $data,?string $expectedPaper=null):array {
+    if(isset($data['paper'])&&!is_string($data['paper']))throw new InvalidArgumentException('Invalid thermal paper.');
+    $paper=(string)($data['paper']??$expectedPaper??'T80');
+    if(!in_array($paper,['T58','T80'],true))throw new InvalidArgumentException('Choose 58mm or 80mm thermal paper.');
+    if($expectedPaper!==null&&$paper!==$expectedPaper)throw new InvalidArgumentException('Thermal template paper profile mismatch.');
+    if((int)($data['version']??0)!==1 || ($data['mode']??'')!=='thermal')throw new InvalidArgumentException('Invalid thermal template version.');
+    $short=function($value,int $max):string{
+        if(!is_string($value))throw new InvalidArgumentException('Thermal text must be a string.');
+        $value=trim($value);
+        return function_exists('mb_substr')?mb_substr($value,0,$max):substr($value,0,$max);
+    };
+    $result=['version'=>1,'mode'=>'thermal','paper'=>$paper,
+      'header_text'=>$short($data['header_text']??'',120),
+      'footer_text'=>$short($data['footer_text']??'Thank you for your business',500)];
+    foreach(['show_address','show_gstin','show_customer','show_vehicle','show_items_gst','show_tax_breakup','show_payments'] as $key){$result[$key]=!empty($data[$key]);}
+    $print=is_array($data['print']??null)?$data['print']:[];
+    $result['print']=['copies'=>max(1,min(5,(int)($print['copies']??1))),
+       'feed_lines'=>max(0,min(12,(int)($print['feed_lines']??4))),
+       'auto_cut'=>!empty($print['auto_cut'])];
+    if(isset($data['engine'])&&$data['engine']!=='dotnet')throw new InvalidArgumentException('Thermal engine must be dotnet.');
+    $result['engine']='dotnet';
+    if(array_key_exists('elements',$data)){
+        if(!is_array($data['elements'])||!array_is_list($data['elements'])||count($data['elements'])>60)throw new InvalidArgumentException('Thermal elements must be a list of at most 60 entries.');
+        $result['elements']=[];$tableCount=0;$summaryCount=0;
+        foreach($data['elements'] as $e){
+            if(!is_array($e)||!in_array($e['type']??null,['text','separator','table','summary','tax_summary','payments','blank'],true))throw new InvalidArgumentException('Unsupported thermal element.');
+            $n=['type'=>$e['type']];
+            if($e['type']==='text'){
+                $n['value']=$short($e['value']??'',500);
+                $n['align']=$e['align']??'left';if(!in_array($n['align'],['left','center','right'],true))throw new InvalidArgumentException('Invalid thermal alignment.');
+                $n['bold']=!empty($e['bold']);
+                if(preg_match_all('/\{([a-z_]+)\}/',$n['value'],$matches))foreach($matches[1] as $key)if(!in_array($key,['company','branch','company_address','company_mobile','company_email','gstin','title','number','date','customer','customer_code','customer_address','customer_mobile','customer_gstin','cashier','terms','footer','remarks','subtotal','discount','taxable','gst','round_off','grand','paid','balance','signatory'],true))throw new InvalidArgumentException('Unknown thermal token: '.$key);
+            }
+            if($e['type']==='table')$tableCount++;
+            if($e['type']==='summary')$summaryCount++;
+            $result['elements'][]=$n;
+        }
+        if($tableCount!==1||$summaryCount!==1)throw new InvalidArgumentException('Thermal layout requires exactly one table and summary.');
+    }
+    return $result;
+}
+// JSON-only styling; no HTML/PHP execution, remote assets or arbitrary font files.
+function invoice_json_color($value,string $fallback): string {
+    if($value===null)return $fallback;
+    if(!is_string($value)||!preg_match('/^#[0-9a-fA-F]{6}$/D',$value))throw new InvalidArgumentException('Colors must use #RRGGBB.');
+    return strtoupper($value);
+}
+function invoice_json_style(array $e):array {
+    $s=[];
+    foreach(['color'=>'#161E2A','border_color'=>'#2D343E','fill_color'=>'#FFFFFF','header_color'=>'#EFF2F6'] as $key=>$default){if(array_key_exists($key,$e))$s[$key]=invoice_json_color($e[$key],$default);}
+    if(isset($e['font'])){if(!in_array($e['font'],['Arial','Helvetica','Times','Courier'],true))throw new InvalidArgumentException('Unsupported font.');$s['font']=$e['font'];}
+    if(isset($e['line_width'])){if(!is_numeric($e['line_width'])||!is_finite((float)$e['line_width'])||(float)$e['line_width']<0.05||(float)$e['line_width']>2)throw new InvalidArgumentException('Line width must be between 0.05 and 2 mm.');$s['line_width']=(float)$e['line_width'];}
+    return $s;
+}
+function invoice_template_normalize($data): array {
+    if (!is_array($data) || (int)($data['version']??0)!==1 || !is_array($data['elements']??null)) {
+        throw new InvalidArgumentException('Invalid template JSON version or elements.');
+    }
+    if (count($data['elements'])>65) throw new InvalidArgumentException('Maximum 65 elements allowed.');
+    $allowed=['text','logo','signature','line','box','table','summary'];
+    $elements=[];$used=[];$tableCount=0;$summaryCount=0;
+    foreach ($data['elements'] as $i=>$e) {
+        if (!is_array($e)) throw new InvalidArgumentException('Invalid element at index '.$i);
+        if(isset($e['kind'])&&!is_string($e['kind']))throw new InvalidArgumentException('Invalid element kind.');
+        if(isset($e['id'])&&!is_string($e['id']))throw new InvalidArgumentException('Invalid element ID.');
+        if(isset($e['size'])&&(!is_numeric($e['size'])||!is_finite((float)$e['size'])))throw new InvalidArgumentException('Invalid element font size.');
+        $kind=(string)($e['kind']??'');
+        if (!in_array($kind,$allowed,true)) throw new InvalidArgumentException('Unsupported element type.');
+        $id=substr(preg_replace('/[^a-zA-Z0-9_-]/','',(string)($e['id']??('el'.$i))),0,45);
+        if ($id==='' || isset($used[$id])) throw new InvalidArgumentException('Duplicate or invalid element ID.');
+        $used[$id]=1;
+        foreach(['x','y','w','h'] as $key)if(isset($e[$key])&&!is_numeric($e[$key]))throw new InvalidArgumentException('Invalid element dimension: '.$key);
+        $x=(float)($e['x']??0);$y=(float)($e['y']??0);$w=(float)($e['w']??0);$h=(float)($e['h']??0);
+        foreach ([$x,$y,$w,$h] as $n) if (!is_finite($n)) throw new InvalidArgumentException('Invalid coordinates.');
+        if ($x<0 || $y<0 || $w<0 || $h<0 || $x>297 || $y>210 || $x+$w>297.05 || $y+$h>210.05) {
+            throw new InvalidArgumentException('An element exceeds the 297 × 210 mm design canvas.');
+        }
+        if ($w<1 || ($h<1 && !in_array($kind,['line'],true))) throw new InvalidArgumentException('Element dimensions too small.');
+        $n=['id'=>$id,'kind'=>$kind,'x'=>round($x,2),'y'=>round($y,2),'w'=>round($w,2),'h'=>round($h,2)]+invoice_json_style($e);
+        if ($kind==='text') {
+            if(isset($e['text'])&&!is_string($e['text']))throw new InvalidArgumentException('Text must be a string.');
+            $sourceText=(string)($e['text']??'');
+            $n['text']=function_exists('mb_substr')?mb_substr($sourceText,0,700):substr($sourceText,0,700);
+            $n['size']=max(5.5,min(25,(float)($e['size']??9)));
+            $n['align']=in_array(($e['align']??''),['L','C','R'],true)?$e['align']:'L';
+            $n['bold']=!empty($e['bold']);
+            if(isset($e['italic']))$n['italic']=(bool)$e['italic'];
+            if(isset($e['underline']))$n['underline']=(bool)$e['underline'];
+        } elseif($kind==='table') {
+            ++$tableCount;
+            $provided=is_array($e['columns']??null)?$e['columns']:['no','code','description','qty','unit','rate','discount','taxable','gst','amount'];
+            $n['columns']=array_values(array_unique(array_filter($provided,static fn($c)=>is_string($c)&&isset(invoice_template_columns()[$c]))));
+            if (!in_array('description',$n['columns'],true) || count($n['columns'])<2) throw new InvalidArgumentException('Table requires Description and another column.');
+            $n['size']=max(5.5,min(11,(float)($e['size']??8)));
+            foreach(['header_height'=>[6,16],'row_min_height'=>[6,20],'line_height'=>[3.5,9],'header_size'=>[5.5,11]] as $key=>$range){
+                if(isset($e[$key])){if(!is_numeric($e[$key])||!is_finite((float)$e[$key])||(float)$e[$key]<$range[0]||(float)$e[$key]>$range[1])throw new InvalidArgumentException('Invalid table '.$key.'.');$n[$key]=(float)$e[$key];}
+            }
+            if($h-($n['header_height']??8.2)<max($n['row_min_height']??8.3,3.2+($n['line_height']??max(3.7,$n['size']*.54))))throw new InvalidArgumentException('Table is too short for a single item row.');
+            if ($h<25) throw new InvalidArgumentException('Items table height must be at least 25mm.');
+            if(isset($e['column_styles'])){
+                if(!is_array($e['column_styles']))throw new InvalidArgumentException('Invalid column styles.');
+                $n['column_styles']=[];
+                foreach($e['column_styles'] as $key=>$col){
+                    if(!in_array($key,$n['columns'],true)||!is_array($col))throw new InvalidArgumentException('Invalid column style key.');
+                    $v=[];
+                    if(isset($col['label'])){if(!is_string($col['label'])||strlen($col['label'])>80)throw new InvalidArgumentException('Invalid column label.');$v['label']=$col['label'];}
+                    if(isset($col['weight'])){if(!is_numeric($col['weight'])||!is_finite((float)$col['weight'])||(float)$col['weight']<1||(float)$col['weight']>500)throw new InvalidArgumentException('Column weight must be 1–500.');$v['weight']=(float)$col['weight'];}
+                    if(isset($col['align'])){if(!in_array($col['align'],['L','C','R'],true))throw new InvalidArgumentException('Invalid column alignment.');$v['align']=$col['align'];}
+                    $n['column_styles'][$key]=$v;
+                }
+            }
+            $weight=0;foreach($n['columns'] as $key)$weight+=$n['column_styles'][$key]['weight']??invoice_template_columns()[$key][1];
+            foreach($n['columns'] as $key){$width=$w*($n['column_styles'][$key]['weight']??invoice_template_columns()[$key][1])/$weight;if($width<($key==='description'?8:3))throw new InvalidArgumentException('An item column is too narrow.');}
+
+        } elseif ($kind==='summary') {++$summaryCount;$n['size']=max(6,min(11,(float)($e['size']??8)));if($h<20)throw new InvalidArgumentException('Summary height must be at least 20mm.');
+            if(isset($e['custom']))$n['custom']=(bool)$e['custom'];
+        }
+        if(!in_array($kind,['table','summary'],true)&&isset($e['final_only']))$n['final_only']=(bool)$e['final_only'];
+        $elements[]=$n;
+    }
+    if($tableCount!==1 || $summaryCount!==1) throw new InvalidArgumentException('Template requires exactly one items table and one totals summary.');
+    $table=array_values(array_filter($elements,static fn($v)=>$v['kind']==='table'))[0];
+    $summary=array_values(array_filter($elements,static fn($v)=>$v['kind']==='summary'))[0];
+    if($table['y']+$table['h']>$summary['y']-2)throw new InvalidArgumentException('Items table must end before the totals summary.');
+    if($summary['y']+$summary['h']>203)throw new InvalidArgumentException('Totals summary must end before 203mm.');
+    if(!empty($summary['custom'])&&!array_filter($elements,static fn($v)=>!empty($v['final_only'])&&$v['kind']==='text'&&str_contains($v['text'],'{grand}')))throw new InvalidArgumentException('Custom summary requires a final_only text element containing {grand}.');
+    return ['version'=>1,'elements'=>$elements]+(isset($data['show_page_numbers'])?['show_page_numbers'=>(bool)$data['show_page_numbers']]:[]);
+}
+function distributor_template_decode(string $raw, string $paper): array {
+    $decoded=json_decode($raw,true,64,JSON_THROW_ON_ERROR);
+    if (!is_array($decoded)) throw new InvalidArgumentException('Invalid template definition.');
+    return in_array($paper,['T58','T80'],true) ? automobile_thermal_normalize($decoded,$paper) : invoice_template_normalize($decoded);
+}
+function distributor_template_scope_sql(): string {
+    return '(t.branch_id IS NULL OR t.branch_id=b.id) AND (t.company_id IS NULL OR t.company_id=b.company_id)';
+}
+
 /* ========================================================================== */
 /* COMMON SETTINGS SCOPE                                                       */
 /* ========================================================================== */
@@ -1119,6 +1269,62 @@ function settings_quantity_save(array $user, $branchId, array $data): array
             (strtolower((string)app_setting('purchase_hsn_tax_column_mode', 'on', $branchId)) === 'off' ? 'off' : 'on'),
         'branch_id' => $branchId];
 }
+function settings_invoice_templates_load(array $access, ?int $branchId): array
+{
+    $result=['branch_id'=>$branchId,'can_manage'=>settings_has_action($access,ACTION_MANAGE_APP_SETTINGS),
+        'installed'=>true,'templates'=>[]];
+    if ($branchId===null) return $result;
+    try {
+        $pdo=db();
+        $scope=distributor_template_scope_sql();
+        $stmt=$pdo->prepare("SELECT t.id,t.template_name,t.doc_type,t.paper_size,t.orientation,t.is_default,t.definition_json,t.branch_id,t.company_id,(t.customer_id=0 AND t.branch_id=b.id) AS branch_saved
+            FROM invoice_print_templates t JOIN branches b ON b.id=? WHERE t.status=1 AND $scope
+              AND (t.customer_id IS NULL OR (t.customer_id=0 AND t.branch_id=b.id))
+              ORDER BY (t.customer_id=0 AND t.branch_id=b.id) DESC,(t.branch_id IS NOT NULL) DESC,(t.company_id IS NOT NULL) DESC,t.updated_at DESC,t.id DESC");
+        $stmt->execute([$branchId]);
+        foreach($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            try { distributor_template_decode((string)$row['definition_json'],(string)$row['paper_size']); }
+            catch(InvalidArgumentException|JsonException $e) { continue; }
+            $result['templates'][]=$row;
+
+        }
+    } catch(PDOException $e) {
+        if(!in_array((string)$e->getCode(),['42S02','42S22'],true)) throw $e;
+        $result['installed']=false; $result['templates']=[];
+    }
+    return $result;
+}
+function settings_invoice_templates_save(array $user,array $access,?int $branchId,array $data): array
+{
+    if ($branchId===null) json_error('Select a business branch first.',422);
+    $doc=(string)($data['doc_type']??''); $paper=(string)($data['paper_size']??''); $orientation=(string)($data['orientation']??'');
+    if(!in_array($doc,['SALE','QUOTE'],true)||!in_array($paper,['A4','A5','T58','T80'],true)||!in_array($orientation,['P','L'],true)|| (in_array($paper,['T58','T80'],true)&&$orientation!=='P')) json_error('Invalid document or paper profile.',422);
+    // Retain the existing single-table schema. Zero is the branch layout key; positive IDs are legacy only.
+    if(array_key_exists('customer_id',$data) && !in_array($data['customer_id'],[0,'0',null],true)) json_error('Customer-specific templates are no longer supported.',422);
+    $pdo=db();
+    $inherit=($data['inherit']??false)===true;
+    $name=trim((string)($data['template_name']??''));
+    if(!$inherit && ($name==='' || strlen($name)>150)) json_error('Enter a template name (maximum 150 bytes).',422);
+    try {
+        if(!$inherit) {
+            $raw=$data['definition_json']??null;
+            if(!is_string($raw)||strlen($raw)>100000) json_error('Enter valid template JSON (maximum 100 KB).',422);
+            try { $raw=json_encode(distributor_template_decode($raw,$paper),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE); }
+            catch(InvalidArgumentException|JsonException $e) { json_error($e->getMessage(),422); }
+            // Copy the complete design into the single scoped row; no assignment table.
+            $stmt=$pdo->prepare('INSERT INTO invoice_print_templates (company_id,branch_id,customer_id,template_name,doc_type,paper_size,orientation,definition_json,is_default,status) SELECT b.company_id,b.id,0,?,?,?,?,?,1,1 FROM branches b WHERE b.id=? ON DUPLICATE KEY UPDATE company_id=VALUES(company_id),template_name=VALUES(template_name),definition_json=VALUES(definition_json),is_default=1,status=1,updated_at=CURRENT_TIMESTAMP');
+            $stmt->execute([$name,$doc,$paper,$orientation,$raw,$branchId]);
+        } else {
+            $stmt=$pdo->prepare('DELETE FROM invoice_print_templates WHERE branch_id=? AND customer_id=0 AND doc_type=? AND paper_size=? AND orientation=?');
+            $stmt->execute([$branchId,$doc,$paper,$orientation]);
+        }
+        audit_log((int)$user['id'],ACTION_MANAGE_APP_SETTINGS,['branch_id'=>$branchId,'new_data'=>['section'=>'invoice_templates','template_name'=>$name,'inherit'=>$inherit,'doc_type'=>$doc,'paper_size'=>$paper,'orientation'=>$orientation]]);
+    } catch(PDOException $e) {
+        if(in_array((string)$e->getCode(),['42S02','42S22'],true)) json_error('Import invoice-print-templates.sql before assigning templates.',409);
+        throw $e;
+    }
+    return settings_invoice_templates_load($access,$branchId);
+}
 /* ========================================================================== */
 /* ROUTER                                                                      */
 /* ========================================================================== */
@@ -1164,6 +1370,9 @@ if ($method === 'GET') {
     }
     $branchId = settings_scope($user);
     switch ($section) {
+        case 'invoice_templates':
+            json_success('Invoice templates loaded.', settings_invoice_templates_load($access, $branchId));
+            break;
         case 'general':
             json_success('General settings loaded.', settings_general_load($user, $access, $branchId));
             break;
@@ -1193,6 +1402,12 @@ if ($method === 'POST' || $method === 'PUT') {
         json_error('Settings section is required.', 422);
     }
     switch ($section) {
+        case 'invoice_templates':
+            $access = require_permission('settings.php', ACTION_MANAGE_APP_SETTINGS);
+            $user = $access['user'];
+            $branchId = settings_scope($user, $data);
+            json_success('Invoice template saved.', settings_invoice_templates_save($user, $access, $branchId, $data));
+            break;
         case 'quantity':
             $access = require_permission('settings.php', ACTION_MANAGE_APP_SETTINGS);
             $user = $access['user'];

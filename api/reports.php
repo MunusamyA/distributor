@@ -345,6 +345,59 @@ function rp_rows_after_query(string $report,array $rows,PDO $db,int $branch):arr
  }
  return $rows;
 }
+/** All-time journal vs current batch balances. Unbatched stock has no independent stored balance. */
+function rp_stock_reconciliation(PDO $db,int $branch,int $product):array {
+ $sql=<<<'SQL'
+ WITH journal AS (
+   SELECT product_id,batch_id,SUM(qty_in-qty_out) qty,
+     SUM(CASE WHEN qty_in<0 OR qty_out<0 OR (qty_in>0 AND qty_out>0) THEN 1 ELSE 0 END) invalid
+   FROM stock_transactions WHERE branch_id=? GROUP BY product_id,batch_id
+ ), opening AS (
+   SELECT product_id,SUM(qty_in-qty_out) qty FROM stock_transactions
+   WHERE branch_id=? AND reference_type IN ('product_opening_stock','product_opening_adjustment') GROUP BY product_id
+ ), checks AS (
+   SELECT b.product_id product_id,p.product_name product,COALESCE(u.unit_symbol,'') unit,b.batch_no batch,
+     COALESCE(j.qty,0) journal_qty,b.stock_qty stored_qty,b.stock_qty-COALESCE(j.qty,0) difference,
+     CASE WHEN b.stock_qty<0 OR COALESCE(j.qty,0)<0 OR COALESCE(j.invalid,0)>0 THEN 'Invalid stock movement'
+          WHEN ABS(b.stock_qty-COALESCE(j.qty,0))>0.0005 THEN 'Mismatch' ELSE 'Matched' END status
+   FROM product_batches b LEFT JOIN products p ON p.id=b.product_id AND p.branch_id=b.branch_id
+   LEFT JOIN units u ON u.id=COALESCE(p.secondary_unit_id,p.primary_unit_id) AND u.branch_id=b.branch_id
+   LEFT JOIN journal j ON j.product_id=b.product_id AND j.batch_id=b.id WHERE b.branch_id=?
+   UNION ALL
+   SELECT j.product_id,COALESCE(p.product_name,CONCAT('Missing product #',j.product_id)),COALESCE(u.unit_symbol,''),
+     CONCAT('Missing batch #',j.batch_id),j.qty,NULL,NULL,'Missing batch record'
+   FROM journal j LEFT JOIN products p ON p.id=j.product_id AND p.branch_id=?
+   LEFT JOIN units u ON u.id=COALESCE(p.secondary_unit_id,p.primary_unit_id) AND u.branch_id=p.branch_id
+   LEFT JOIN product_batches b ON b.id=j.batch_id AND b.product_id=j.product_id AND b.branch_id=?
+   WHERE j.batch_id IS NOT NULL AND b.id IS NULL
+   UNION ALL
+   SELECT j.product_id,COALESCE(p.product_name,CONCAT('Missing product #',j.product_id)),COALESCE(u.unit_symbol,''),
+     'Unbatched',j.qty,NULL,NULL,
+     CASE WHEN p.id IS NULL OR j.qty<0 OR j.invalid>0 OR (p.track_batch=1 AND j.qty>0) THEN 'Invalid unbatched stock'
+          ELSE 'Journal only' END
+   FROM journal j LEFT JOIN products p ON p.id=j.product_id AND p.branch_id=?
+   LEFT JOIN units u ON u.id=COALESCE(p.secondary_unit_id,p.primary_unit_id) AND u.branch_id=p.branch_id
+   WHERE j.batch_id IS NULL
+   UNION ALL
+   SELECT p.id,p.product_name,COALESCE(u.unit_symbol,''),'Opening stock',COALESCE(o.qty,0),p.opening_stock_small_qty,
+     p.opening_stock_small_qty-COALESCE(o.qty,0),'Opening stock not reconciled'
+   FROM products p LEFT JOIN opening o ON o.product_id=p.id
+   LEFT JOIN units u ON u.id=COALESCE(p.secondary_unit_id,p.primary_unit_id) AND u.branch_id=p.branch_id
+   WHERE p.branch_id=? AND ABS(p.opening_stock_small_qty-COALESCE(o.qty,0))>0.0005
+ ) SELECT * FROM checks WHERE (?=0 OR product_id=?)
+ ORDER BY CASE WHEN status='Matched' THEN 2 WHEN status='Journal only' THEN 1 ELSE 0 END,product,batch
+ SQL;
+ $rows=rp_db($db,$sql,[$branch,$branch,$branch,$branch,$branch,$branch,$branch,$product,$product]);
+ $summary=['matched'=>0,'issues'=>0,'journal_only'=>0];
+ $showBatch=strtolower((string)app_setting('show_batch_column','on',$branch))!=='off';
+ foreach($rows as &$r){
+  if($r['product']===null){$r['product']='Missing or mismatched product';$r['status']='Invalid product reference';}
+  $key=$r['status']==='Matched'?'matched':($r['status']==='Journal only'?'journal_only':'issues');$summary[$key]++;
+  if(!$showBatch && $r['batch']!=='Opening stock' && $r['batch']!=='Unbatched')$r['batch']='Batch hidden';
+  unset($r['product_id']);
+ }unset($r);
+ return ['rows'=>$rows,'summary'=>$summary];
+}
 function rp_response(string $name):void {
  if(request_method()!=='GET')json_error('Method not allowed.',405);
  $config=rp_config();if(!isset($config[$name]))json_error('Unknown report.',404);
@@ -362,6 +415,12 @@ function rp_response(string $name):void {
  if($name==='stock-movement-report' && strtolower((string)app_setting('show_batch_column','on',$branch))==='off'){
    unset($config[$name]['fields']['batch'],$config[$name]['fields']['balance']);
    $config[$name]['note']='Quantities are normalized base units. Batch and lot-level running balance are hidden by branch display settings.';
+ }
+ if($name==='stock-movement-report' && isset($_GET['reconciliation'])){
+   if($format!=='')json_error('Invalid reconciliation request.',422);
+   $product=filter_var($_GET['product_id']??0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+   if($product===false)json_error('Invalid product filter.',422);
+   json_success('Stock reconciliation loaded.',rp_stock_reconciliation($db,$branch,$product));
  }
  if(isset($_GET['options'])){
    $products=rp_db($db,'SELECT id,product_name FROM products WHERE branch_id=? ORDER BY product_name',[$branch]);

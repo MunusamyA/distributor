@@ -171,7 +171,7 @@ body.sales-dispatch-page.modal-open { overflow: hidden !important; }
         <?php require __DIR__ . '/include/topbar.php'; ?>
         <section class="page-content">
             <script src="assets/js/toaster.js"></script>
-            <script src="assets/js/app.js"></script>
+            <script src="assets/js/app.js"></script><script src="assets/js/automobile-local-thermal.js"></script>
             <?php $themeJsVersion = @filemtime(__DIR__ . '/assets/js/theme.js') ?: time(); ?>
             <script src="assets/js/theme.js?v=<?php echo (int)$themeJsVersion; ?>"></script>
             <script src="assets/js/layout.js"></script>
@@ -473,12 +473,19 @@ function printDispatchList(){
 }
 
 function paper(){const [size,orientation]=$('hPaper').value.split(':');return {paper_size:size,paper_orientation:orientation};}
-function printSingle(ref){if(!printAllowed){notify('Print permission denied.','error');return;}const form=document.createElement('form');form.method='POST';form.action='sales-print.php';form.target='_blank';form.style.display='none';const data={ref,auth_token:String(App.getToken?.()||''),...paper()};for(const [k,v] of Object.entries(data)){const el=document.createElement('input');el.type='hidden';el.name=k;el.value=v;form.append(el);}document.body.append(form);form.submit();form.remove();}
+function printSingle(ref){if(!printAllowed){notify('Print permission denied.','error');return;}if(AutoLocalThermal.isThermal(paper().paper_size)){AutoLocalThermal.printSaved(ref,paper().paper_size).then(r=>notify('Thermal print sent to '+r.printer)).catch(alertError);return;}const form=document.createElement('form');form.method='POST';form.action='sales-print.php';form.target='_blank';form.style.display='none';const data={ref,auth_token:String(App.getToken?.()||''),...paper()};for(const [k,v] of Object.entries(data)){const el=document.createElement('input');el.type='hidden';el.name=k;el.value=v;form.append(el);}document.body.append(form);form.submit();form.remove();}
 // Merge original Sales PDF pages and POST the combined file back to
 // sales-dispatch.php itself, without a separate print PHP file or a blob URL.
 async function printMerged(list){
  if(!printAllowed||!list.length)return;
  if(list.length===1){printSingle(list[0].ref);return;}
+ const thermalPaper=paper().paper_size;
+ if(AutoLocalThermal.isThermal(thermalPaper)){
+  if(!confirm('Send '+list.length+' receipts directly to the selected thermal printer?'))return;
+  let completed=0;const btns=[$('hPrintSelected'),$('hPrintAll')];btns.forEach(b=>b.disabled=true);
+  try{for(const row of list){await AutoLocalThermal.printSaved(row.ref,thermalPaper);completed++;}notify(completed+' receipts sent.');}
+  catch(e){notify(completed+' receipts accepted before failure. '+e.message,'error');}finally{hUpdate();}return;
+ }
  if(!window.PDFLib){notify('PDF merge library unavailable. Check the internet connection.','error');return;}
  if(hFullCount>500&&list.length===history.length){notify('Narrow the date filters to 500 or fewer dispatched invoices.','error');return;}
  const tab=window.open('about:blank','dispatch_pdf_'+Date.now());

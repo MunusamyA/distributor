@@ -93,7 +93,7 @@ $pageTitle='Profit & Loss';
 </section><?php require __DIR__ . '/include/footer.php'; ?></main></div>
 <script>
 (function($){'use strict';
-const money=v=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=v=>v==null?'—':'₹'+Number(v).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const esc=v=>$('<div>').text(v==null?'':String(v)).html();
 const qty=v=>Number(v||0).toLocaleString('en-IN',{maximumFractionDigits:3});
 let allowed=[],seq=0,job=null,searchTimer=null;
@@ -119,8 +119,8 @@ function amounts(s){const keys={kpiNetSales:'net_sales',kpiCogs:'net_cogs',kpiGr
  operatingProfit:'net_profit_before_tax',outputGst:'sales_output_gst',reverseGst:'returns_gst',inputGst:'expenses_input_gst',
  purchaseValue:'purchase_value',purchaseReturns:'purchase_return_value'};
  Object.entries(keys).forEach(([element,key])=>$('#'+element).text(money(s[key])));
- $('#grossMargin').text(Number(s.gross_margin_percent||0).toFixed(2)+'% margin');
- $('#netMargin').text(Number(s.net_margin_percent||0).toFixed(2)+'% margin');
+ $('#grossMargin').text(s.gross_margin_percent==null?'Margin unavailable':Number(s.gross_margin_percent).toFixed(2)+'% margin');
+ $('#netMargin').text(s.net_margin_percent==null?'Margin unavailable':Number(s.net_margin_percent).toFixed(2)+'% margin');
  $('#expenseFooter').text(money(s.operating_expenses));$('#documentFooter').text(money(s.net_sales));$('#costFooter').text(money(s.net_cogs));
  $('#costStatus').text(s.status||'');
  $('#costStatus').toggleClass('text-danger',!s.is_cost_complete).toggleClass('text-success',!!s.is_cost_complete);

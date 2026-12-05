@@ -98,6 +98,14 @@ $kpiCards = [
     </div>
     <div class="table-scroll"><table id="rpTable" class="display data-table" style="width:100%"><thead><tr id="rpTableHead"></tr></thead></table></div>
    </div>
+   <div class="card table-card mb-3">
+    <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+     <div><h2>Stock Reconciliation</h2><p>Current stock against all recorded movements. Product filter applies; date filters do not.</p></div>
+     <button type="button" id="reconLoad" class="btn btn-outline-secondary btn-sm"><i data-lucide="refresh-cw"></i> Check Stock</button>
+    </div>
+    <div class="card-body"><div id="reconSummary" role="status">Select Check Stock to verify current balances.</div></div>
+    <div class="table-scroll"><table id="reconTable" class="display data-table" style="width:100%"><thead><tr><th>Product</th><th>Batch / Source</th><th>Unit</th><th>Ledger Qty</th><th>Stored Qty</th><th>Difference</th><th>Status</th></tr></thead></table></div>
+   </div>
    <?php if (in_array($reportSlug, ['hsn-report','product-wise-report'], true)): ?>
    <div class="card table-card mb-3">
     <div class="card-header"><div><h2><?php echo $reportSlug === 'hsn-report' ? 'HSN / GST Rate Breakdown' : 'Product Breakdown'; ?></h2><p>Grouped values use the current report filters.</p></div></div>
@@ -206,6 +214,7 @@ $kpiCards = [
                 render:function(v,type) {
                     if (type !== 'display') return v == null ? '' : v;
                     if (v == null || v === '') return '—';
+                    if (key==='balance' && config.slug==='stock-movement-report') return esc(amount(v));
                     if (monetary.test(key)) return esc(money(v));
                     if (numeric.test(key)) return esc(amount(v));
                     if (['kind','tax_label','direction'].indexOf(key) !== -1) return '<span class="badge primary">' + esc(v) + '</span>';
@@ -288,6 +297,23 @@ $kpiCards = [
             drawCallback:iconify
         });
     }
+    var reconTable=null,reconSeq=0;
+    function loadReconciliation(){
+        var seq=++reconSeq, pid=$id('rpProduct').val()||'0';
+        $id('reconSummary').text('Checking current stock…');
+        if(reconTable)reconTable.clear().draw();
+        App.api(url+'&reconciliation=1&product_id='+encodeURIComponent(pid)).then(function(res){
+            if(seq!==reconSeq)return;
+            var data=res.data||{}, summary=data.summary||{};
+            if(!reconTable){
+                reconTable=AppDataTable.init('#reconTable',{serverSide:false,processing:false,searching:true,appSearch:false,pageLength:10,ordering:false,autoWidth:false,data:[],buttons:[],columns:['product','batch','unit','journal_qty','stored_qty','difference','status'].map(function(key){return {data:key,defaultContent:'—',render:function(v,type){if(type!=='display')return v==null?'':v;return esc(v==null?'—':v);}};})});
+            }
+            reconTable.clear().rows.add(data.rows||[]).draw();
+            $id('reconSummary').text((summary.issues||0)+' issues · '+(summary.matched||0)+' matched batches · '+(summary.journal_only||0)+' journal-only balances (no separate stored quantity).');
+        }).catch(function(e){if(seq===reconSeq)$id('reconSummary').text(e.message||'Unable to check stock.');});
+    }
+    $id('reconLoad').on('click',loadReconciliation);
+    $id('rpProduct').on('change',function(){if(reconTable)loadReconciliation();else{++reconSeq;$id('reconSummary').text('Select Check Stock to verify current balances.');}});
     function initialize() {
         iconify();
         App.api(url + '&options=1').then(function(res) {

@@ -162,8 +162,6 @@ $pageTitle = 'Purchase Entry';
         .purchase-entry-card .purchase-discount .global-select-input { text-align: center; }
         .purchase-entry-card .purchase-overall-discount { grid-template-columns: minmax(95px,1fr) minmax(115px,165px) minmax(80px,auto); }
         .purchase-entry-card .purchase-overall-discount .purchase-discount { width: 100%; }
-        .purchase-entry-card .purchase-discount #overallDiscountValue { border-radius: 0 6px 6px 0 !important; border-left-width: 0; min-width: 0; text-align: right; }
-        .purchase-entry-card .purchase-discount #overallDiscountValue:focus { border-left-width: 1px; }
         .purchase-entry-card .global-select-native { width: 1px !important; height: 1px !important; }
         @media(max-width: 575px) {
             .purchase-entry-card .purchase-overall-discount { grid-template-columns: minmax(0,1fr) auto; }
@@ -201,9 +199,8 @@ $pageTitle = 'Purchase Entry';
         .purchase-entry-card .purchase-summary-discount > .purchase-discount,
         .purchase-entry-card .purchase-round-control { grid-column: 2; min-width: 0; width: 100%; }
         .purchase-entry-card .purchase-round-control { display: flex; justify-content: flex-end; }
-        .purchase-entry-card .purchase-summary-discount .purchase-discount { grid-template-columns: 48px minmax(0,1fr); }
-        .purchase-entry-card .purchase-summary-discount .global-select-input,
-        .purchase-entry-card .purchase-summary-discount #overallDiscountValue { width: 100%; min-width: 0; height: 38px; margin: 0; }
+        .purchase-entry-card .purchase-summary-discount .purchase-overall-pair { grid-template-columns: repeat(2,minmax(0,1fr)); }
+        .purchase-entry-card .purchase-summary-discount .purchase-overall-pair .form-control { width: 100%; min-width: 0; height: 38px; margin: 0; padding-inline: 5px !important; text-align: right; }
         .purchase-entry-card #roundToggle { min-width: 92px; min-height: 34px; white-space: nowrap; }
         .purchase-entry-card .purchase-summary-grand { padding: 6px 0; min-height: 42px; }
         .purchase-entry-card .purchase-summary-grand > :first-child { grid-column: 1 / 3; }
@@ -676,17 +673,17 @@ $pageTitle = 'Purchase Entry';
 
 
                         <colgroup>
-                            <col data-weight="24">
-                            <col data-weight="17" id="purchaseHsnTaxColumnCol">
-                            <col data-weight="13">
-                            <col data-weight="13">
-                            <col data-weight="11" id="purchaseExpiryCol">
-                            <col data-weight="14">
-                            <col data-weight="15">
-                            <col data-weight="10">
-                            <col data-weight="19" id="purchaseAmountEntryCol">
-                            <col data-weight="12" id="purchaseSellingCol" hidden>
-                            <col data-weight="9" id="purchaseActionCol">
+                            <col data-purchase-column="product" data-weight="24">
+                            <col data-purchase-column="hsn" data-weight="17" id="purchaseHsnTaxColumnCol">
+                            <col data-purchase-column="qty" data-weight="13">
+                            <col data-purchase-column="free" data-weight="13">
+                            <col data-purchase-column="expiry" data-weight="11" id="purchaseExpiryCol">
+                            <col data-purchase-column="mrp" data-weight="14">
+                            <col data-purchase-column="rate" data-weight="15">
+                            <col data-purchase-column="discount" data-weight="14">
+                            <col data-purchase-column="amount" data-weight="19" id="purchaseAmountEntryCol">
+                            <col data-purchase-column="selling" data-weight="12" id="purchaseSellingCol" hidden>
+                            <col data-purchase-column="action" data-weight="9" id="purchaseActionCol">
                         </colgroup>
 
 
@@ -699,45 +696,45 @@ $pageTitle = 'Purchase Entry';
 
 
 
-                            <th>Product</th>
+                            <th data-purchase-column="product">Product</th>
 
 
 
-                            <th id="purchaseHsnTaxColumnHeader">HSN / Tax Type</th>
+                            <th data-purchase-column="hsn" id="purchaseHsnTaxColumnHeader">HSN / Tax Type</th>
 
 
 
-                            <th>Qty</th>
+                            <th data-purchase-column="qty">Qty</th>
 
 
 
-                            <th>Free Qty</th>
+                            <th data-purchase-column="free">Free Qty</th>
 
 
 
-                            <th id="purchaseExpiryHeader">Expiry</th>
+                            <th data-purchase-column="expiry" id="purchaseExpiryHeader">Expiry</th>
 
 
 
-                            <th>MRP</th>
+                            <th data-purchase-column="mrp">MRP</th>
 
 
 
-                            <th title="Enter either unit rate; the other is calculated automatically">Rate</th>
+                            <th data-purchase-column="rate" title="Enter either unit rate; the other is calculated automatically">Rate</th>
 
 
 
-                            <th>Discount</th>
+                            <th data-purchase-column="discount">Discount</th>
 
 
 
-                            <th id="purchaseAmountEntryHeader" title="Line amount after item discount (before overall discount)">Amount (Excl. / Incl.)</th>
+                            <th data-purchase-column="amount" id="purchaseAmountEntryHeader" title="Line amount after item discount (before overall discount)">Amount (Excl. / Incl.)</th>
                             
 
 
 
-                            <th id="purchaseSellingHeader" hidden>Selling Rate</th>
-                            <th class="text-center">Action</th>
+                            <th data-purchase-column="selling" id="purchaseSellingHeader" hidden>Selling Rate</th>
+                            <th data-purchase-column="action" class="text-center">Action</th>
 
 
 
@@ -1058,45 +1055,10 @@ $pageTitle = 'Purchase Entry';
 
 
 
-                                <div class="purchase-discount"><div class="">
-
-
-
-                                    <select id="overallDiscountType" class="form-select form-select-sm" data-placeholder="Type">
-
-
-
-                                        <option value="1">%</option>
-
-
-
-                                        <option value="2">₹</option>
-
-
-
-                                    </select>
-
-
-
+                                <div class="purchase-discount purchase-paired-group purchase-overall-pair" role="group" aria-label="Overall Discount">
+                                    <div class="purchase-pair-field"><input id="overallDiscountFixed" type="text" inputmode="decimal" class="form-control form-control-sm" data-validation="decimal" data-decimal-places="4" value="0" placeholder="Fixed" aria-label="Fixed overall discount in rupees"><small class="purchase-unit-caption">₹</small><input type="hidden" id="overallDiscountType" value="1"><input type="hidden" id="overallDiscountValue" value="0"></div>
+                                    <div class="purchase-pair-field"><input id="overallDiscountPercent" type="text" inputmode="decimal" class="form-control form-control-sm" data-validation="decimal" data-decimal-places="4" value="0" placeholder="%" aria-label="Overall discount percentage"><small class="purchase-unit-caption">%</small></div>
                                 </div>
-
-
-
-                                <div class="">
-
-
-
-                                    <input id="overallDiscountValue" type="text" inputmode="decimal" class="form-control form-control-sm"
-
-
-
-                                           data-validation="decimal" data-decimal-places="4" value="0" placeholder="Discount">
-
-
-
-                                </div></div>
-
-
 
                                 <div class="purchase-summary-amount"><strong id="overallDiscountAmount">₹0.00</strong></div>
 
@@ -1322,7 +1284,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-    var overallDiscountSelect = null;
+
 
 
 
@@ -1549,6 +1511,62 @@ $pageTitle = 'Purchase Entry';
         var raw=purchasePairDecimal(input,4);
         row.querySelector('.js-rate').value=raw===''?'':(num(raw)*num(p.conversion)).toFixed(4);
     }
+    // The existing API stores one discount mode/value. The other input is a
+    // calculated equivalent, never a second discount. Preserve the edited mode.
+    function setPurchaseDiscount(row,type,value) {
+        row.querySelector('.js-discount-type').value=Number(type)===2?'2':'1';
+        row.querySelector('.js-discount-value').value=value==null?'0':String(value);
+        syncPurchaseDiscountPair(row);
+    }
+    function syncPurchaseDiscountPair(row,line,keep) {
+        var fixed=row.querySelector('.js-discount-fixed'),percent=row.querySelector('.js-discount-percent');
+        var type=Number(row.querySelector('.js-discount-type').value)===2?2:1;
+        var raw=row.querySelector('.js-discount-value').value;
+        var value=num(raw);
+        line=line||calculateLine(row);
+        var gross=line.gross;
+        var valid=value>=0&&(type===1?value<=100:round2(value)<=gross);
+        var source=type===2?fixed:percent,mirror=type===2?percent:fixed;
+        if(source!==keep)source.value=raw;
+        if(mirror!==keep) {
+            if(!valid) mirror.value='';
+            else if(type===1) mirror.value=line.discount.toFixed(2);
+            else mirror.value=gross>0?(line.discount/gross*100).toFixed(4):(value===0?'0':'');
+        }
+    }
+    function updatePurchaseDiscountPair(row,input) {
+        var raw=purchasePairDecimal(input,4);
+        row.querySelector('.js-discount-type').value=input.classList.contains('js-discount-fixed')?'2':'1';
+        row.querySelector('.js-discount-value').value=raw;
+    }
+
+    function setPurchaseOverallDiscount(type,value) {
+        document.getElementById('overallDiscountType').value=Number(type)===2?'2':'1';
+        document.getElementById('overallDiscountValue').value=value==null?'0':String(value);
+        // Edit hydration uses the same hidden canonical fields as the save payload.
+        document.getElementById('overallDiscountFixed').value=Number(type)===2?String(value==null?0:value):'';
+        document.getElementById('overallDiscountPercent').value=Number(type)===2?'':String(value==null?0:value);
+    }
+    function syncPurchaseOverallDiscountPair(base,amount,keep) {
+        var type=Number(document.getElementById('overallDiscountType').value)===2?2:1;
+        var raw=document.getElementById('overallDiscountValue').value, value=num(raw);
+        var fixed=document.getElementById('overallDiscountFixed'), percent=document.getElementById('overallDiscountPercent');
+        var source=type===2?fixed:percent, mirror=type===2?percent:fixed;
+        var valid=value>=0&&(type===1?value<=100:round2(value)<=base);
+        if(source!==keep)source.value=raw;
+        if(mirror!==keep) {
+            if(!valid)mirror.value='';
+            else if(type===1)mirror.value=amount.toFixed(2);
+            else mirror.value=base>0?(amount/base*100).toFixed(4):(value===0?'0':'');
+        }
+    }
+    function updatePurchaseOverallDiscountPair(input) {
+        var raw=purchasePairDecimal(input,4);
+        document.getElementById('overallDiscountType').value=input.id==='overallDiscountFixed'?'2':'1';
+        document.getElementById('overallDiscountValue').value=raw;
+        calculateTotals();
+    }
+
     function srState(row,entry) {
         var change=(row._sellingChanges||{})[entry.sales_type_id];
         if(change) return Object.assign({},change);
@@ -1557,7 +1575,7 @@ $pageTitle = 'Purchase Entry';
     }
     function srValue(row,entry) {
         var state=srState(row,entry), cost=srCost(row);
-        if(state.mode==="auto") {var v=srFormula(cost,state.markup_type,state.markup_value,state.profit_gst_percent);return Number(v>0?v:entry.rate).toFixed(2);}
+        if(state.mode==="auto") {if(cost<=0)return "";var v=srFormula(cost,state.markup_type,state.markup_value,state.profit_gst_percent);return v>0?Number(v).toFixed(2):"";}
         return Number(state.rate).toFixed(2);
     }
     function srUpdateLayout() {
@@ -1643,8 +1661,8 @@ $pageTitle = 'Purchase Entry';
                 var validMarkup=srValidMarkup(markup.value), validProfit=srValidProfit(profit.value);
                 markup.setAttribute("aria-invalid",String(!validMarkup));
                 profit.setAttribute("aria-invalid",String(!validProfit));
-                if(recalculate && mode.value==="auto" && cost>0 && validMarkup && validProfit){
-                    rate.value=srFormula(cost,type.value,markup.value,profit.value).toFixed(2);
+                if(recalculate && mode.value==="auto"){
+                    rate.value=cost>0 && validMarkup && validProfit ? srFormula(cost,type.value,markup.value,profit.value).toFixed(2) : "";
                 }
                 if(other&&!editingOther)other.value=srOtherRate(p,rate.value);
                 var validRate=srValid(rate.value), over=cap>0&&num(rate.value)>round2(cap)+0.001;
@@ -1703,6 +1721,88 @@ $pageTitle = 'Purchase Entry';
     });
     ["srClose","srCancel"].forEach(id=>document.getElementById(id).addEventListener("click",()=>srDialog.close()));
     srDialog.addEventListener("close",()=>{if(!srDialog.open)srRow=null;});
+
+    // Local column order only: never modify form values, settings or the save payload.
+    var purchaseDefaultColumnOrder = ["product","hsn","qty","free","expiry","mrp","rate","discount","amount","selling","action"];
+    var purchaseColumnOrder = purchaseDefaultColumnOrder.slice();
+    var purchaseColumnStorageKey = "";
+    function purchaseValidColumnOrder(value) {
+        return Array.isArray(value) && value.length === purchaseDefaultColumnOrder.length &&
+            value[0] === "product" && value[value.length - 1] === "action" &&
+            purchaseDefaultColumnOrder.every(function(key) { return value.indexOf(key) !== -1; });
+    }
+    function purchaseApplyColumnOrder(parent) {
+        var nodes = Array.from(parent.children);
+        if (nodes.length !== purchaseDefaultColumnOrder.length) return;
+        var byKey = new Map(nodes.map(function(node) { return [node.dataset.purchaseColumn, node]; }));
+        if (!purchaseDefaultColumnOrder.every(function(key) { return byKey.has(key); })) return;
+        purchaseColumnOrder.forEach(function(key, index) {
+            var node = byKey.get(key);
+            // Move original elements rather than cloning or rerendering live inputs.
+            if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] || null);
+        });
+    }
+    function purchaseApplyTableOrder() {
+        var table = document.querySelector(".purchase-items-table");
+        purchaseApplyColumnOrder(table.querySelector("colgroup"));
+        purchaseApplyColumnOrder(table.tHead.rows[0]);
+        Array.from(document.getElementById("itemRows").rows).forEach(purchaseApplyColumnOrder);
+    }
+    function purchaseInitColumnDrag() {
+        var user = App.getUser();
+        var userId = Number(user.id || user.user_id || 0);
+        var branchId = Number(branchContext.branch_id || 0);
+        if (userId > 0 && branchId > 0) {
+            var namespace = "purchase_column_order_v1_" + userId + "_" + branchId;
+            purchaseColumnStorageKey = window.AppRuntime ? AppRuntime.key(namespace) : "distributor_" + namespace;
+            try {
+                var saved = JSON.parse(localStorage.getItem(purchaseColumnStorageKey) || "null");
+                if (purchaseValidColumnOrder(saved)) purchaseColumnOrder = saved.slice();
+            } catch (error) { /* Storage unavailable: use the default order. */ }
+        }
+        var head = document.querySelector(".purchase-items-table thead tr");
+        var dragging = null;
+        function movable(th) {
+            return th && th.parentNode === head && !th.hidden && th.dataset.purchaseColumn !== "product" && th.dataset.purchaseColumn !== "action";
+        }
+        Array.from(head.children).forEach(function(th) {
+            if (th.dataset.purchaseColumn === "product" || th.dataset.purchaseColumn === "action") return;
+            th.draggable = true;
+            th.style.cursor = "grab";
+        });
+        head.addEventListener("dragstart", function(event) {
+            var th = event.target.closest("th[data-purchase-column]");
+            if (!movable(th) || !event.dataTransfer) { event.preventDefault(); return; }
+            dragging = th;
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", th.dataset.purchaseColumn);
+        });
+        head.addEventListener("dragover", function(event) {
+            var th = event.target.closest("th[data-purchase-column]");
+            if (!movable(dragging) || !movable(th) || dragging === th) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+        });
+        head.addEventListener("drop", function(event) {
+            var th = event.target.closest("th[data-purchase-column]");
+            if (!movable(dragging) || !movable(th) || dragging === th) return;
+            event.preventDefault();
+            var from = purchaseColumnOrder.indexOf(dragging.dataset.purchaseColumn);
+            var to = purchaseColumnOrder.indexOf(th.dataset.purchaseColumn);
+            var next = purchaseColumnOrder.slice();
+            next.splice(to, 0, next.splice(from, 1)[0]);
+            dragging = null;
+            if (!purchaseValidColumnOrder(next)) return;
+            purchaseColumnOrder = next;
+            purchaseApplyTableOrder();
+            if (purchaseColumnStorageKey) {
+                try { localStorage.setItem(purchaseColumnStorageKey, JSON.stringify(next)); }
+                catch (error) { /* Reordering still works for this page. */ }
+            }
+        });
+        head.addEventListener("dragend", function() { dragging = null; });
+        purchaseApplyTableOrder();
+    }
 
     function syncPurchaseExpiryRow(row) {
         var cell = row.querySelector('.purchase-expiry-cell');
@@ -2343,11 +2443,11 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            '<td data-label="Product"><select class="form-select form-select-sm js-product" data-placeholder="Select Product">' + productOptionsHtml("") + '</select><div class="purchase-expiry-inline" hidden><label>Expiry</label></div></td>' +
+            '<td data-purchase-column="product" data-label="Product"><select class="form-select form-select-sm js-product" data-placeholder="Select Product">' + productOptionsHtml("") + '</select><div class="purchase-expiry-inline" hidden><label>Expiry</label></div></td>' +
 
 
 
-            '<td data-label="HSN / Tax Type" class="purchase-hsn-tax-cell"><div class="purchase-paired-group purchase-hsn-group" role="group" aria-label="HSN and Tax Type">' +
+            '<td data-purchase-column="hsn" data-label="HSN / Tax Type" class="purchase-hsn-tax-cell"><div class="purchase-paired-group purchase-hsn-group" role="group" aria-label="HSN and Tax Type">' +
 
 
 
@@ -2363,7 +2463,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            '<td data-label="Qty"><div class="purchase-paired-group is-single" role="group" aria-label="Quantity">' +
+            '<td data-purchase-column="qty" data-label="Qty"><div class="purchase-paired-group is-single" role="group" aria-label="Quantity">' +
 
 
 
@@ -2379,7 +2479,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            '<td data-label="Free Qty"><div class="purchase-paired-group is-single" role="group" aria-label="Free quantity">' +
+            '<td data-purchase-column="free" data-label="Free Qty"><div class="purchase-paired-group is-single" role="group" aria-label="Free quantity">' +
 
 
 
@@ -2395,11 +2495,11 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            '<td data-label="Expiry" class="purchase-expiry-cell"><input class="form-control form-control-sm js-expiry" type="date" aria-label="Expiry date" hidden></td>' +
+            '<td data-purchase-column="expiry" data-label="Expiry" class="purchase-expiry-cell"><input class="form-control form-control-sm js-expiry" type="date" aria-label="Expiry date" hidden></td>' +
 
 
 
-            '<td data-label="MRP"><input type="hidden" class="js-mrp" hidden><input type="hidden" class="js-mrp-unit" hidden>' +
+            '<td data-purchase-column="mrp" data-label="MRP"><input type="hidden" class="js-mrp" hidden><input type="hidden" class="js-mrp-unit" hidden>' +
             '<div class="purchase-paired-group purchase-price-pair is-single" role="group" aria-label="MRP by unit">' +
                 '<div class="purchase-pair-field"><input class="form-control js-mrp-primary" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="2" placeholder="MRP" aria-label="Primary MRP"><small class="purchase-unit-caption"></small></div>' +
                 '<div class="purchase-pair-field" hidden><input class="form-control js-mrp-secondary" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="2" placeholder="Secondary MRP" hidden><small class="purchase-unit-caption"></small></div>' +
@@ -2407,30 +2507,22 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            '<td data-label="Rate"><div class="purchase-paired-group purchase-price-pair is-single" role="group" aria-label="Purchase rate by unit">' +
+            '<td data-purchase-column="rate" data-label="Rate"><div class="purchase-paired-group purchase-price-pair is-single" role="group" aria-label="Purchase rate by unit">' +
                 '<div class="purchase-pair-field"><input class="form-control js-rate" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="4" placeholder="Rate" aria-label="Primary Rate"><small class="purchase-unit-caption"></small></div>' +
                 '<div class="purchase-pair-field" hidden><input class="form-control js-rate-secondary" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="4" placeholder="Secondary Rate" hidden><small class="purchase-unit-caption"></small></div>' +
             '</div></td>' +
 
 
 
-            '<td data-label="Discount"><div class="purchase-discount">' +
+            '<td data-purchase-column="discount" data-label="Discount">' +
+                '<input type="hidden" class="js-discount-type" value="1" hidden><input type="hidden" class="js-discount-value" value="0" hidden>' +
+                '<div class="purchase-paired-group purchase-price-pair" role="group" aria-label="Item discount, fixed amount or percentage">' +
+                    '<div class="purchase-pair-field"><input class="form-control js-discount-fixed" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="4" value="0" placeholder="Fixed" aria-label="Fixed item discount in rupees"><small class="purchase-unit-caption">₹</small></div>' +
+                    '<div class="purchase-pair-field"><input class="form-control js-discount-percent" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="4" value="0" placeholder="%" aria-label="Item discount percentage"><small class="purchase-unit-caption">%</small></div>' +
+                '</div></td>' +
 
 
-
-                '<div><select class="form-select form-select-sm js-discount-type" data-placeholder="Type"><option value="1">%</option><option value="2">₹</option></select></div>' +
-
-
-
-                '<div><input class="form-control form-control-sm js-discount-value" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="4" value="0" placeholder="Discount"></div>' +
-
-
-
-            '</div></td>' +
-
-
-
-            '<td data-label="Amount (after item discount)" class="purchase-amount-entry"><div class="purchase-paired-group" role="group" aria-label="Amount after item discount">' +
+            '<td data-purchase-column="amount" data-label="Amount (after item discount)" class="purchase-amount-entry"><div class="purchase-paired-group" role="group" aria-label="Amount after item discount">' +
                 '<div class="purchase-pair-field"><input class="form-control js-amount-excl" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="2" placeholder="Excl." aria-label="Exclusive amount after item discount"></div>' +
                 '<div class="purchase-pair-field"><input class="form-control js-amount-incl" type="text" inputmode="decimal" data-validation="decimal" data-decimal-places="2" placeholder="Incl." aria-label="Inclusive amount after item discount"></div>' +
             '</div><span class="purchase-amount-note" aria-live="polite" hidden></span></td>' +
@@ -2438,8 +2530,8 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            '<td data-label="Selling Rate" class="purchase-selling-cell" hidden><input class="form-control js-selling-rate" type="text" inputmode="decimal" placeholder="Sell Rate" aria-label="Selling Rate" maxlength="16" hidden><small class="purchase-selling-name" hidden></small></td>' +
-            '<td data-label="Action" class="text-center"><div class="purchase-price-actions"><button type="button" class="btn btn-outline-primary btn-sm js-selling-modal" title="Sales Type Pricing" aria-label="Sales Type Pricing" hidden><i data-lucide="tags"></i></button><button type="button" class="btn btn-outline-danger btn-sm js-remove" title="Delete"><i data-lucide="trash-2"></i></button></div></td>';
+            '<td data-purchase-column="selling" data-label="Selling Rate" class="purchase-selling-cell" hidden><input class="form-control js-selling-rate" type="text" inputmode="decimal" placeholder="Sell Rate" aria-label="Selling Rate" maxlength="16" hidden><small class="purchase-selling-name" hidden></small></td>' +
+            '<td data-purchase-column="action" data-label="Action" class="text-center"><div class="purchase-price-actions"><button type="button" class="btn btn-outline-primary btn-sm js-selling-modal" title="Sales Type Pricing" aria-label="Sales Type Pricing" hidden><i data-lucide="tags"></i></button><button type="button" class="btn btn-outline-danger btn-sm js-remove" title="Delete"><i data-lucide="trash-2"></i></button></div></td>';
 
 
 
@@ -2447,6 +2539,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
+        purchaseApplyColumnOrder(tr);
         bindRow(tr);
 
 
@@ -2469,14 +2562,6 @@ $pageTitle = 'Purchase Entry';
 
         row._productSelect = GlobalSelect.init(row.querySelector(".js-product"), {placeholder:"Select Product",allowCreate:function(){return canCreateProducts;},createLabel:"+ Add Product"});
         row.querySelector(".js-product").addEventListener("global-select:create",function(event){qpOpen(row,event.detail.query);});
-
-
-
-        row._discountSelect = GlobalSelect.init(row.querySelector(".js-discount-type"), {placeholder:"Discount"});
-
-
-
-        row._discountSelect.refresh();
 
 
 
@@ -2560,11 +2645,50 @@ $pageTitle = 'Purchase Entry';
 
 
 
+    async function loadSupplierHistory(row, p) {
+        var supplier = document.getElementById('supplierRef').value;
+        var rate = row.querySelector('.js-rate'), mrp = row.querySelector('.js-mrp');
+        var tax = row.querySelector('.js-tax-type'), hsn = row.querySelector('.js-hsn');
+        var ticket = row._supplierHistoryTicket = (row._supplierHistoryTicket || 0) + 1;
+        if (!supplier || !p || !row.isConnected) return;
+        var originalRate=rate.value, originalMrp=mrp.value, originalUnit=row.querySelector('.js-mrp-unit').value;
+        var originalTax=tax.value, originalHsn=hsn.value;
+        try {
+            var result=await App.api('api/purchases.php?supplier_history=1&supplier_ref='+encodeURIComponent(supplier)+'&product_ref='+encodeURIComponent(p.ref));
+            if (!row.isConnected || ticket!==row._supplierHistoryTicket || row.dataset.productRef!==p.ref || document.getElementById('supplierRef').value!==supplier) return;
+            var last=(result.data||{}).history;
+            if (!last) return;
+            if (!row._manualSupplierMrp && mrp.value===originalMrp && row.querySelector('.js-mrp-unit').value===originalUnit && Number(last.mrp)>0) {
+                mrp.value=Number(last.mrp).toFixed(2);setPurchaseMrpUnit(row,p,last.mrp_unit_id);row._supplierAutoMrp=true;
+            }
+            if (!row._manualSupplierRate && rate.value===originalRate && originalRate==='' && tax.value===originalTax && hsn.value===originalHsn && Number(tax.value)===Number(p.purchase_tax_type) && last.rate!==null && Number(last.rate)>0) {
+                rate.value=Number(last.rate).toFixed(4);rate.title='Last purchase from selected supplier: '+last.purchase_date;row._supplierAutoRate=true;
+            }
+            syncPurchaseRatePair(row);calculateRow(row);
+        } catch (error) {
+            if (row.isConnected && ticket===row._supplierHistoryTicket) toast('Supplier history unavailable. Enter rate manually.','warning');
+        }
+    }
+    function refreshSupplierHistory() {
+        document.querySelectorAll('#itemRows .purchase-item-row').forEach(function(row){
+            var p=productByRef[row.dataset.productRef];if(!p)return;
+            row._supplierHistoryTicket=(row._supplierHistoryTicket||0)+1;
+            if(row._supplierAutoRate){row.querySelector('.js-rate').value='';row._supplierAutoRate=false;syncPurchaseRatePair(row);}
+            if(row._supplierAutoMrp){row.querySelector('.js-mrp').value=Number(p.mrp||0).toFixed(2);setPurchaseMrpUnit(row,p,p.mrp_unit_id);row._supplierAutoMrp=false;}
+            // Do not overwrite saved receipt lines or manually entered values.
+            if(!row.dataset.itemRef)loadSupplierHistory(row,p);
+            calculateRow(row);
+        });
+    }
     function selectProduct(row, p, interactive) {
+        row._supplierHistoryTicket=(row._supplierHistoryTicket||0)+1;
+        row._manualSupplierRate=false;row._manualSupplierMrp=false;
+        row._supplierAutoRate=false;row._supplierAutoMrp=false;
 
 
 
         row.dataset.productRef = p.ref;
+        row._batchEffectiveCost = 0;
         srInitialize(row);
         row.querySelector('td[data-label="Product"]').title = productLabel(p);
 
@@ -2606,8 +2730,7 @@ $pageTitle = 'Purchase Entry';
         if (interactive !== false) {
             // Clear details from a previously selected product, including expiry.
             [".js-primary-qty", ".js-secondary-qty", ".js-free-primary", ".js-free-secondary", ".js-expiry"].forEach(function (sel) { row.querySelector(sel).value = ""; });
-            selectGlobal(row._discountSelect, row.querySelector(".js-discount-type"), "1");
-            row.querySelector(".js-discount-value").value = "0";
+            setPurchaseDiscount(row,1,0);
             clearAmountNote(row);
         }
 
@@ -2617,7 +2740,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-        // Start with Product Master defaults; new selections in either mode use compatible last purchase details when available.
+        // Keep Product Master HSN, tax and unit configuration; only MRP can use the last purchase.
 
 
 
@@ -2662,35 +2785,11 @@ $pageTitle = 'Purchase Entry';
 
 
 
-        // Product Master can price per PCS while Purchase invoice rate is per BOX.
-        // Convert only the default; purchases still STORE a primary-unit rate.
-        var purchaseUnitRate = num(p.purchase_price);
-        var priceBySmallUnit = srIsSecondary(p);
-        if (priceBySmallUnit && num(p.conversion) > 0) {
-            purchaseUnitRate *= num(p.conversion);
-        }
-        var rateInput = row.querySelector(".js-rate");
-        rateInput.value = purchaseUnitRate > 0 ? purchaseUnitRate.toFixed(4) : "";
-        rateInput.title = "Supplier purchase rate per " + (p.primary_unit || "primary unit") +
-            (priceBySmallUnit ? " (converted from Product Master's per-" + (p.secondary_unit || "secondary") + " cost)" : "");
-
-
-
-        if (interactive !== false) {
-            var previous = p.last_purchase;
-            if (previous) {
-                var fields = {primary_qty:".js-primary-qty", secondary_qty:".js-secondary-qty", free_primary_qty:".js-free-primary", free_secondary_qty:".js-free-secondary", mrp:".js-mrp", purchase_rate:".js-rate", discount_value:".js-discount-value"};
-                Object.keys(fields).forEach(function (key) { row.querySelector(fields[key]).value = String(previous[key] == null ? 0 : previous[key]); });
-                setPurchaseMrpUnit(row,p,previous.mrp_unit_id);
-                var previousHsn = hsnByCode[String(previous.hsn_code || "").trim().toLowerCase()];
-                if (previousHsn) row.querySelector(".js-hsn").value = previousHsn.ref;
-                if (Number(previous.purchase_tax_type) === 1 || Number(previous.purchase_tax_type) === 2) row.querySelector(".js-tax-type").value = String(previous.purchase_tax_type);
-                selectGlobal(row._discountSelect, row.querySelector(".js-discount-type"), String(Number(previous.discount_type) === 2 ? 2 : 1));
-                if (!previousHsn) toast("Last purchase HSN is unavailable. Verify the Product Master HSN before saving.", "warning");
-            } else if (p.last_purchase_units_changed) {
-                toast("Previous purchase units differ from Product Master. Current defaults used; enter quantities and rate.", "warning");
-            }
-        }
+        // Start with Product Master MRP and an empty rate; supplier history is asynchronous.
+        var rateInput = row.querySelector('.js-rate');
+        rateInput.value = '';
+        rateInput.title = 'Supplier purchase rate per ' + (p.primary_unit || 'primary unit');
+        if (interactive !== false) loadSupplierHistory(row,p);
         syncPurchaseRatePair(row);
         calculateRow(row);
 
@@ -2719,6 +2818,8 @@ $pageTitle = 'Purchase Entry';
 
 
     function resetProduct(row) {
+        row._supplierHistoryTicket=(row._supplierHistoryTicket||0)+1;
+        row._supplierAutoRate=false;row._supplierAutoMrp=false;
         row.querySelector('td[data-label="Product"]').title = "";
         row.querySelector(".js-primary-qty").placeholder = "Qty";
         row.querySelector(".js-free-primary").placeholder = "Free Qty";
@@ -2761,27 +2862,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-        selectGlobal(
-
-
-
-            row._discountSelect,
-
-
-
-            row.querySelector(".js-discount-type"),
-
-
-
-            "1"
-
-
-
-        );
-
-
-
-        row.querySelector(".js-discount-value").value = "0";
+        setPurchaseDiscount(row,1,0);
 
 
 
@@ -3604,6 +3685,7 @@ $pageTitle = 'Purchase Entry';
             syncPurchaseRatePair(row,document.activeElement);
             syncAmountInputs(row, keepAmountInput);
             var line = calculateLine(row);
+            syncPurchaseDiscountPair(row,line,document.activeElement);
 
 
 
@@ -3664,6 +3746,8 @@ $pageTitle = 'Purchase Entry';
 
 
             : round2(Math.min(Math.max(overallValue, 0), discountBaseTotal));
+
+        syncPurchaseOverallDiscountPair(discountBaseTotal, overallAmount, document.activeElement);
 
 
 
@@ -3988,6 +4072,7 @@ $pageTitle = 'Purchase Entry';
 
 
             var isAmount = el.classList.contains("js-amount-excl") || el.classList.contains("js-amount-incl");
+            var isDiscountPair = el.classList.contains("js-discount-fixed") || el.classList.contains("js-discount-percent");
             if (isAmount) {
                 var previousRate = "", previousProduct = "";
                 el.addEventListener("focus", function () {
@@ -4013,10 +4098,13 @@ $pageTitle = 'Purchase Entry';
                 });
             }
             el.addEventListener("input", function () {
+                if(isAmount || el.classList.contains('js-rate') || el.classList.contains('js-rate-secondary')) {row._manualSupplierRate=true;row._supplierAutoRate=false;}
+                if(el.classList.contains('js-mrp-primary') || el.classList.contains('js-mrp-secondary')) {row._manualSupplierMrp=true;row._supplierAutoMrp=false;}
                 if (isAmount) {
                     if (el.value.trim() !== "") updateRateFromAmount(row, el);
                     return;
                 }
+                if (isDiscountPair) updatePurchaseDiscountPair(row,el);
                 clearAmountNote(row);
                 calculateRow(row);
             });
@@ -4026,7 +4114,10 @@ $pageTitle = 'Purchase Entry';
                         updateRateFromAmount(row, el);
                         syncAmountInputs(row);
                     }
-                } else calculateRow(row);
+                } else {
+                    if (isDiscountPair) updatePurchaseDiscountPair(row,el);
+                    calculateRow(row);
+                }
                 checkDuplicateRows(row);
             });
 
@@ -4060,23 +4151,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-        row.querySelector(".js-discount-type").addEventListener("change", function () {
 
-
-
-            calculateRow(row);
-
-
-
-            checkDuplicateRows(row);
-
-
-
-            window.setTimeout(function () { row.querySelector(".js-discount-value").focus(); }, 0);
-
-
-
-        });
 
 
 
@@ -4156,7 +4231,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            removeGlobalSelect(row._discountSelect);
+
 
 
 
@@ -4741,6 +4816,11 @@ $pageTitle = 'Purchase Entry';
 
 
             if ((q1+q2)>0 && rate<=0) throw new Error(p.product_name + ": enter Purchase Rate.");
+            var discountType=Number(row.querySelector('.js-discount-type').value);
+            var discountValue=num(row.querySelector('.js-discount-value').value);
+            if(discountValue<0) throw new Error(p.product_name+": Discount cannot be negative.");
+            if(discountType===1&&discountValue>100) throw new Error(p.product_name+": Discount % cannot exceed 100.");
+            if(discountType===2&&round2(discountValue)>calculateLine(row).gross) throw new Error(p.product_name+": Discount cannot exceed item amount.");
 
 
 
@@ -5236,35 +5316,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-        selectGlobal(
-
-
-
-            overallDiscountSelect,
-
-
-
-            document.getElementById("overallDiscountType"),
-
-
-
-            String(p.overall_discount_type || 1)
-
-
-
-        );
-
-
-
-
-
-
-
-        document.getElementById("overallDiscountValue").value =
-
-
-
-            Number(p.overall_discount_value || 0);
+        setPurchaseOverallDiscount(p.overall_discount_type, p.overall_discount_value);
 
 
 
@@ -5707,35 +5759,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            selectGlobal(
-
-
-
-                row._discountSelect,
-
-
-
-                row.querySelector(".js-discount-type"),
-
-
-
-                String(item.discount_type || 1)
-
-
-
-            );
-
-
-
-
-
-
-
-            row.querySelector(".js-discount-value").value =
-
-
-
-                Number(item.discount_value || 0);
+            setPurchaseDiscount(row,item.discount_type,item.discount_value);
 
 
 
@@ -5927,6 +5951,7 @@ $pageTitle = 'Purchase Entry';
 
 
             branchContext = data.branch || {};
+            purchaseInitColumnDrag();
 
             purchaseHsnTaxColumnVisible = data.purchase_hsn_tax_column_mode !== 'off';
             purchaseExpiryColumnVisible = data.show_expiry_column !== 'off';
@@ -5940,11 +5965,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            overallDiscountSelect = GlobalSelect.init(document.getElementById("overallDiscountType"), {placeholder:"Type"});
 
-
-
-            overallDiscountSelect.refresh();
 
 
 
@@ -6096,7 +6117,7 @@ $pageTitle = 'Purchase Entry';
 
 
 
-            supplierEl.addEventListener("change", function () { scRefreshButton(); updateSupplierCredit(true); calculateTotals(); });
+            supplierEl.addEventListener("change", function () { scRefreshButton(); updateSupplierCredit(true); refreshSupplierHistory(); calculateTotals(); });
 
 
 
@@ -6169,11 +6190,11 @@ $pageTitle = 'Purchase Entry';
 
 
 
-    document.getElementById("overallDiscountType").addEventListener("change", calculateTotals);
-
-
-
-    document.getElementById("overallDiscountValue").addEventListener("input", calculateTotals);
+    ['overallDiscountFixed','overallDiscountPercent'].forEach(function(id){
+        var input=document.getElementById(id);
+        input.addEventListener('input',function(){updatePurchaseOverallDiscountPair(input);});
+        input.addEventListener('blur',function(){calculateTotals();});
+    });
 
 
 

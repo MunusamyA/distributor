@@ -12,7 +12,7 @@ $pageTitle = 'Sales Invoice Details';
       href="/distributor/assets/images/favicon.ico?v=1"><link rel="manifest"
       href="manifest.webmanifest?v=4"><?php render_frontend_config_script(); ?><script src="assets/js/runtime.js"></script><link rel="stylesheet" href="assets/css/style.css"><script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script><style>body.batch-column-hidden .batch-display-column{display:none!important}</style></head>
 <body><div class="app-shell"><?php require __DIR__ . '/include/sidebar.php'; ?><main class="main-stage"><?php require __DIR__ . '/include/topbar.php'; ?><section class="page-content">
-<script src="assets/js/toaster.js"></script><script src="assets/js/app.js"></script><script src="assets/js/theme.js"></script><script src="assets/js/layout.js"></script>
+<script src="assets/js/toaster.js"></script><script src="assets/js/app.js"></script><script src="assets/js/automobile-local-thermal.js"></script><script src="assets/js/theme.js"></script><script src="assets/js/layout.js"></script>
 <div class="page-head"><div><h1>Sales Document Details</h1><p>Original invoice values, taxes and item snapshots.</p></div><div class="d-flex gap-2 flex-wrap"><a class="btn btn-outline-secondary" href="sales-list.php"><i data-lucide="arrow-left"></i> Sales List</a><a id="editLink" class="btn btn-primary" hidden><i data-lucide="pencil"></i> Edit</a><a id="ewayLink" class="btn btn-outline-secondary" hidden><i data-lucide="truck"></i> E-Way Bill</a><button id="printButton" class="btn btn-outline-secondary" type="button" hidden><i data-lucide="printer"></i> Print</button></div></div>
 <div id="promotionSummary" class="card mb-3" hidden><div class="card-body"><div class="fw-semibold mb-2">Applied Promotions</div><div id="promotionDetails" class="small"></div></div></div><div id="msg" class="alert alert-danger" role="alert" hidden></div><div class="card mb-3"><div class="card-body"><div class="row g-3" id="invoiceInfo"><p>Loading invoice...</p></div></div></div>
 <div class="card table-card"><div class="card-header"><strong>Invoice Items</strong></div><div class="table-scroll"><table class="data-table" style="width:100%"><thead><tr><th>Product / HSN</th><th class="batch-display-column">Batch</th><th>Primary Qty</th><th>Secondary Qty</th><th>Rate</th><th>Discount</th><th>Taxable</th><th>CGST</th><th>SGST</th><th>IGST</th><th>Total</th></tr></thead><tbody id="itemRows"></tbody></table></div><div class="card-body d-flex justify-content-end"><strong id="grandTotal">Grand Total: —</strong></div></div>
@@ -49,7 +49,9 @@ function salesFpdfPrint(ref, anchor = null) {
             <button type="button" role="menuitem" data-paper="A4" data-orientation="L" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A4 · Landscape <span style="float:right;font-size:11px;opacity:.65;">Default</span></button>
             <button type="button" role="menuitem" data-paper="A4" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A4 · Portrait</button>
             <button type="button" role="menuitem" data-paper="A5" data-orientation="L" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A5 · Landscape</button>
-            <button type="button" role="menuitem" data-paper="A5" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A5 · Portrait</button>`;
+            <button type="button" role="menuitem" data-paper="A5" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A5 · Portrait</button>
+            <button type="button" role="menuitem" data-paper="T58" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">58mm · Thermal (.NET)</button>
+            <button type="button" role="menuitem" data-paper="T80" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">80mm · Thermal (.NET)</button>`;
         document.body.appendChild(menu);
 
         const closeMenu = () => {
@@ -79,6 +81,13 @@ function salesFpdfPrint(ref, anchor = null) {
             }
             // Submit directly to the FPDF endpoint. No HTML print preview or modal.
             // The token stays in the POST body and is never added to the URL.
+            if(window.AutoLocalThermal.isThermal(choice.dataset.paper)){
+                closeMenu();
+                window.AutoLocalThermal.printSaved(selectedRef,choice.dataset.paper).then(result=>{
+                    if(window.showToast)showToast('Thermal print sent to '+result.printer,{type:'success'});
+                }).catch(error=>{if(window.showToast)showToast(error.message,{type:'error',duration:7});else alert(error.message);});
+                return;
+            }
             const form = document.createElement('form');
             form.method = 'POST';
             form.action = 'sales-print.php';

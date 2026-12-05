@@ -45,7 +45,7 @@ $pageTitle = 'Sales List';
 <?php require __DIR__ . '/include/topbar.php'; ?>
 <section class="page-content">
 <script src="assets/js/toaster.js"></script>
-<script src="assets/js/app.js"></script>
+<script src="assets/js/app.js"></script><script src="assets/js/automobile-local-thermal.js"></script>
 <script src="assets/js/theme.js"></script>
 <script src="assets/js/layout.js"></script>
 <script src="assets/js/global-select.js"></script>
@@ -122,7 +122,9 @@ function salesFpdfPrint(ref, anchor = null) {
             <button type="button" role="menuitem" data-paper="A4" data-orientation="L" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A4 · Landscape <span style="float:right;font-size:11px;opacity:.65;">Default</span></button>
             <button type="button" role="menuitem" data-paper="A4" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A4 · Portrait</button>
             <button type="button" role="menuitem" data-paper="A5" data-orientation="L" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A5 · Landscape</button>
-            <button type="button" role="menuitem" data-paper="A5" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A5 · Portrait</button>`;
+            <button type="button" role="menuitem" data-paper="A5" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">A5 · Portrait</button>
+            <button type="button" role="menuitem" data-paper="T58" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">58mm · Thermal (.NET)</button>
+            <button type="button" role="menuitem" data-paper="T80" data-orientation="P" style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;border-radius:5px;padding:9px 10px;cursor:pointer;">80mm · Thermal (.NET)</button>`;
         document.body.appendChild(menu);
 
         const closeMenu = () => {
@@ -152,6 +154,13 @@ function salesFpdfPrint(ref, anchor = null) {
             }
             // Submit directly to the FPDF endpoint. No HTML print preview or modal.
             // The token stays in the POST body and is never added to the URL.
+            if(window.AutoLocalThermal.isThermal(choice.dataset.paper)){
+                closeMenu();
+                window.AutoLocalThermal.printSaved(selectedRef,choice.dataset.paper).then(result=>{
+                    if(window.showToast)showToast('Thermal print sent to '+result.printer,{type:'success'});
+                }).catch(error=>{if(window.showToast)showToast(error.message,{type:'error',duration:7});else alert(error.message);});
+                return;
+            }
             const form = document.createElement('form');
             form.method = 'POST';
             form.action = 'sales-print.php';

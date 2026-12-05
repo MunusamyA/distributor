@@ -7,7 +7,7 @@ require_once dirname(__DIR__) . '/include/bootstrap.php';
  * smallest unit; it is never repriced from subsequent purchase edits.
  * Stock issues are filtered by their parent posted invoice, so cancelled
  * documents and old stock reversal journals do not inflate P&L.
- * Unpriced issues make profit PROVISIONAL, not verified.
+ * Unpriced issues withhold profit, not estimate it.
  */
 function pl_all(PDO $pdo,string $sql,array $args=[]):array {
     $st=$pdo->prepare($sql);$st->execute($args);return $st->fetchAll(PDO::FETCH_ASSOC);
@@ -168,14 +168,15 @@ $unissued=pl_all($db,"SELECT si.document_no document,sii.product_name product,
    FROM sales_invoice_items sii JOIN sales_invoices si ON si.id=sii.sales_invoice_id
    WHERE si.branch_id=? AND si.status=2 AND si.document_type IN (3,4,5)
     AND (sii.primary_qty*COALESCE(NULLIF(sii.secondary_conversion,0),1)+sii.secondary_qty)>0
-    AND NOT EXISTS (SELECT 1 FROM stock_transactions st WHERE st.branch_id=si.branch_id
+    AND ABS((sii.primary_qty*COALESCE(NULLIF(sii.secondary_conversion,0),1)+sii.secondary_qty)
+      - COALESCE((SELECT SUM(st.qty_out) FROM stock_transactions st WHERE st.branch_id=si.branch_id
       AND st.reference_type='sales_invoice_item' AND st.transaction_type=2
-      AND st.reference_id=sii.id
+      AND st.reference_id=sii.id AND st.product_id=sii.product_id
       AND NOT EXISTS (SELECT 1 FROM stock_transactions fix
         WHERE fix.branch_id=st.branch_id AND fix.reference_type='sales_issue_reversal'
-          AND fix.transaction_type=5 AND fix.reference_id=st.id)) $w",$args);
+          AND fix.transaction_type=5 AND fix.reference_id=st.id)),0))>0.0005 $w",$args);
 foreach($unissued as $x)$missing[]=['document'=>$x['document'],'product'=>$x['product'],
- 'batch_id'=>null,'quantity'=>round((float)$x['qty'],3),'direction'=>'Sale missing stock issue'];
+ 'batch_id'=>null,'quantity'=>round((float)$x['qty'],3),'direction'=>'Sale quantity / stock issue mismatch'];
 
 // Post-sale settlement discount: receivable written off, never cash or GST.
 $args=[$branch];$w=pl_period($from,$to,'ct.transaction_date',$args);
@@ -238,7 +239,7 @@ $grossProfit=pl_money($netRevenue-$netCost);
 $netProfit=pl_money($grossProfit-$expenseTotal);
 $verified=count($missing)===0;
 $warnings=[];
-if(!$verified)$warnings[]='Historical unit cost is missing for '.count($missing).' stock movement(s). COGS and profit are PROVISIONAL; do not treat them as final.';
+if(!$verified)$warnings[]='Historical unit cost is missing for '.count($missing).' stock movement(s). COGS, profit and margins are withheld until verified. Known costs remain in the breakdown.';
 $args=[$branch];$w=pl_period($from,$to,'sr.return_date',$args);
 $taxProblem=pl_one($db,"SELECT COUNT(*) invalid_tax FROM sales_return_items ri
  JOIN sales_returns sr ON sr.id=ri.sales_return_id
@@ -254,15 +255,15 @@ if(abs((float)($rounding['gross_including_gst']??0)-($revenue+(float)($sales['ou
 $metrics=['gross_sales'=>pl_money($revenue),'sales_return'=>pl_money($returnValue),'settlement_discount'=>$settlementDiscount,'net_sales'=>$netRevenue,
   'sales_output_gst'=>pl_money((float)($sales['output_gst']??0)),
   'returns_gst'=>pl_money((float)($returns['reversed_gst']??0)),
-  'sold_goods_cost'=>$issueCost,'saleable_return_cost'=>$restockCost,'net_cogs'=>$netCost,
-  'gross_profit'=>$grossProfit,'operating_expenses'=>$expenseTotal,'expenses_input_gst'=>pl_money($expenseTax),
-  'net_profit_before_tax'=>$netProfit,'gross_margin_percent'=>$netRevenue?round(100*$grossProfit/$netRevenue,2):0,
-  'net_margin_percent'=>$netRevenue?round(100*$netProfit/$netRevenue,2):0,
+  'sold_goods_cost'=>$verified?$issueCost:null,'saleable_return_cost'=>$verified?$restockCost:null,'net_cogs'=>$verified?$netCost:null,
+  'gross_profit'=>$verified?$grossProfit:null,'operating_expenses'=>$expenseTotal,'expenses_input_gst'=>pl_money($expenseTax),
+  'net_profit_before_tax'=>$verified?$netProfit:null,'gross_margin_percent'=>$verified&&$netRevenue>0?round(100*$grossProfit/$netRevenue,2):null,
+  'net_margin_percent'=>$verified&&$netRevenue>0?round(100*$netProfit/$netRevenue,2):null,
   'invoices'=>(int)($rounding['count_docs']??0),'sales_return_count'=>(int)($returns['return_count']??0),
   'purchase_value'=>pl_money((float)($purchases['value']??0)),
   'purchase_return_value'=>pl_money((float)($purchaseReturns['value']??0)),
   'purchase_count'=>(int)($purchases['document_count']??0),
-  'is_cost_complete'=>$verified,'status'=>$verified?'Cost coverage complete':'Provisional: missing cost'];
+  'is_cost_complete'=>$verified,'status'=>$verified?'Cost coverage complete':'Unverified: missing cost'];
 json_success('Live Profit & Loss calculated.', ['period'=>$period,'summary'=>$metrics,'expense_categories'=>$expenseRows,
   'documents'=>$documentRows,'cost_breakdown'=>$costDetail,'missing_cost'=>$missing,'warnings'=>$warnings,'allowed_actions'=>$access['actions'],
   'accounting_notes'=>[

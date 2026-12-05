@@ -7,6 +7,193 @@
  * POST: ref, auth_token, paper_size=A4|A5|T58|T80, paper_orientation=P|L.
  */
 declare(strict_types=1);
+/* JSON invoice template validation and resolution (local to printing). */
+function invoice_template_columns(): array {
+    return [
+        'no'=>['No',10,'C'], 'code'=>['Code',20,'L'], 'description'=>['Product / Service',80,'L'],
+        'qty'=>['Qty',17,'R'], 'unit'=>['Unit',17,'C'], 'rate'=>['Rate',25,'R'],
+        'discount'=>['Disc.',23,'R'], 'taxable'=>['Taxable',31,'R'],
+        'gst'=>['GST %',20,'R'], 'amount'=>['Amount',40,'R'],
+        'primary_qty'=>['Primary Qty',18,'R'],'secondary_qty'=>['Secondary Qty',18,'R'],
+        'secondary_unit'=>['Secondary Unit',18,'C'],'batch'=>['Batch',22,'L'],'hsn'=>['HSN',20,'L'],
+        'cgst'=>['CGST',23,'R'],'sgst'=>['SGST',23,'R'],'igst'=>['IGST',23,'R'],'tax_amount'=>['GST Amount',25,'R']
+    ];
+}
+/** Thermal receipt templates use compact row-flow options, not the A4 canvas. */
+function automobile_thermal_starter(string $paper='T80'): array {
+    $paper = $paper === 'T58' ? 'T58' : 'T80';
+    return ['version'=>1,'mode'=>'thermal','paper'=>$paper,
+      'header_text'=>'','footer_text'=>'Thank you for your business',
+      'show_address'=>true,'show_gstin'=>true,'show_customer'=>true,
+      'show_vehicle'=>true,'show_items_gst'=>true,'show_tax_breakup'=>true,
+      'show_payments'=>true,'print'=>['copies'=>1,'feed_lines'=>4,'auto_cut'=>true]];
+}
+function automobile_thermal_normalize(array $data,?string $expectedPaper=null):array {
+    if(isset($data['paper'])&&!is_string($data['paper']))throw new InvalidArgumentException('Invalid thermal paper.');
+    $paper=(string)($data['paper']??$expectedPaper??'T80');
+    if(!in_array($paper,['T58','T80'],true))throw new InvalidArgumentException('Choose 58mm or 80mm thermal paper.');
+    if($expectedPaper!==null&&$paper!==$expectedPaper)throw new InvalidArgumentException('Thermal template paper profile mismatch.');
+    if((int)($data['version']??0)!==1 || ($data['mode']??'')!=='thermal')throw new InvalidArgumentException('Invalid thermal template version.');
+    $short=function($value,int $max):string{
+        if(!is_string($value))throw new InvalidArgumentException('Thermal text must be a string.');
+        $value=trim($value);
+        return function_exists('mb_substr')?mb_substr($value,0,$max):substr($value,0,$max);
+    };
+    $result=['version'=>1,'mode'=>'thermal','paper'=>$paper,
+      'header_text'=>$short($data['header_text']??'',120),
+      'footer_text'=>$short($data['footer_text']??'Thank you for your business',500)];
+    foreach(['show_address','show_gstin','show_customer','show_vehicle','show_items_gst','show_tax_breakup','show_payments'] as $key){$result[$key]=!empty($data[$key]);}
+    $print=is_array($data['print']??null)?$data['print']:[];
+    $result['print']=['copies'=>max(1,min(5,(int)($print['copies']??1))),
+       'feed_lines'=>max(0,min(12,(int)($print['feed_lines']??4))),
+       'auto_cut'=>!empty($print['auto_cut'])];
+    if(isset($data['engine'])&&$data['engine']!=='dotnet')throw new InvalidArgumentException('Thermal engine must be dotnet.');
+    $result['engine']='dotnet';
+    if(array_key_exists('elements',$data)){
+        if(!is_array($data['elements'])||!array_is_list($data['elements'])||count($data['elements'])>60)throw new InvalidArgumentException('Thermal elements must be a list of at most 60 entries.');
+        $result['elements']=[];$tableCount=0;$summaryCount=0;
+        foreach($data['elements'] as $e){
+            if(!is_array($e)||!in_array($e['type']??null,['text','separator','table','summary','tax_summary','payments','blank'],true))throw new InvalidArgumentException('Unsupported thermal element.');
+            $n=['type'=>$e['type']];
+            if($e['type']==='text'){
+                $n['value']=$short($e['value']??'',500);
+                $n['align']=$e['align']??'left';if(!in_array($n['align'],['left','center','right'],true))throw new InvalidArgumentException('Invalid thermal alignment.');
+                $n['bold']=!empty($e['bold']);
+                if(preg_match_all('/\{([a-z_]+)\}/',$n['value'],$matches))foreach($matches[1] as $key)if(!in_array($key,['company','branch','company_address','company_mobile','company_email','gstin','title','number','date','customer','customer_code','customer_address','customer_mobile','customer_gstin','cashier','terms','footer','remarks','subtotal','discount','taxable','gst','round_off','grand','paid','balance','signatory'],true))throw new InvalidArgumentException('Unknown thermal token: '.$key);
+            }
+            if($e['type']==='table')$tableCount++;
+            if($e['type']==='summary')$summaryCount++;
+            $result['elements'][]=$n;
+        }
+        if($tableCount!==1||$summaryCount!==1)throw new InvalidArgumentException('Thermal layout requires exactly one table and summary.');
+    }
+    return $result;
+}
+// JSON-only styling; no HTML/PHP execution, remote assets or arbitrary font files.
+function invoice_json_color($value,string $fallback): string {
+    if($value===null)return $fallback;
+    if(!is_string($value)||!preg_match('/^#[0-9a-fA-F]{6}$/D',$value))throw new InvalidArgumentException('Colors must use #RRGGBB.');
+    return strtoupper($value);
+}
+function invoice_json_style(array $e):array {
+    $s=[];
+    foreach(['color'=>'#161E2A','border_color'=>'#2D343E','fill_color'=>'#FFFFFF','header_color'=>'#EFF2F6'] as $key=>$default){if(array_key_exists($key,$e))$s[$key]=invoice_json_color($e[$key],$default);}
+    if(isset($e['font'])){if(!in_array($e['font'],['Arial','Helvetica','Times','Courier'],true))throw new InvalidArgumentException('Unsupported font.');$s['font']=$e['font'];}
+    if(isset($e['line_width'])){if(!is_numeric($e['line_width'])||!is_finite((float)$e['line_width'])||(float)$e['line_width']<0.05||(float)$e['line_width']>2)throw new InvalidArgumentException('Line width must be between 0.05 and 2 mm.');$s['line_width']=(float)$e['line_width'];}
+    return $s;
+}
+function invoice_template_normalize($data): array {
+    if (!is_array($data) || (int)($data['version']??0)!==1 || !is_array($data['elements']??null)) {
+        throw new InvalidArgumentException('Invalid template JSON version or elements.');
+    }
+    if (count($data['elements'])>65) throw new InvalidArgumentException('Maximum 65 elements allowed.');
+    $allowed=['text','logo','signature','line','box','table','summary'];
+    $elements=[];$used=[];$tableCount=0;$summaryCount=0;
+    foreach ($data['elements'] as $i=>$e) {
+        if (!is_array($e)) throw new InvalidArgumentException('Invalid element at index '.$i);
+        if(isset($e['kind'])&&!is_string($e['kind']))throw new InvalidArgumentException('Invalid element kind.');
+        if(isset($e['id'])&&!is_string($e['id']))throw new InvalidArgumentException('Invalid element ID.');
+        if(isset($e['size'])&&(!is_numeric($e['size'])||!is_finite((float)$e['size'])))throw new InvalidArgumentException('Invalid element font size.');
+        $kind=(string)($e['kind']??'');
+        if (!in_array($kind,$allowed,true)) throw new InvalidArgumentException('Unsupported element type.');
+        $id=substr(preg_replace('/[^a-zA-Z0-9_-]/','',(string)($e['id']??('el'.$i))),0,45);
+        if ($id==='' || isset($used[$id])) throw new InvalidArgumentException('Duplicate or invalid element ID.');
+        $used[$id]=1;
+        foreach(['x','y','w','h'] as $key)if(isset($e[$key])&&!is_numeric($e[$key]))throw new InvalidArgumentException('Invalid element dimension: '.$key);
+        $x=(float)($e['x']??0);$y=(float)($e['y']??0);$w=(float)($e['w']??0);$h=(float)($e['h']??0);
+        foreach ([$x,$y,$w,$h] as $n) if (!is_finite($n)) throw new InvalidArgumentException('Invalid coordinates.');
+        if ($x<0 || $y<0 || $w<0 || $h<0 || $x>297 || $y>210 || $x+$w>297.05 || $y+$h>210.05) {
+            throw new InvalidArgumentException('An element exceeds the 297 × 210 mm design canvas.');
+        }
+        if ($w<1 || ($h<1 && !in_array($kind,['line'],true))) throw new InvalidArgumentException('Element dimensions too small.');
+        $n=['id'=>$id,'kind'=>$kind,'x'=>round($x,2),'y'=>round($y,2),'w'=>round($w,2),'h'=>round($h,2)]+invoice_json_style($e);
+        if ($kind==='text') {
+            if(isset($e['text'])&&!is_string($e['text']))throw new InvalidArgumentException('Text must be a string.');
+            $sourceText=(string)($e['text']??'');
+            $n['text']=function_exists('mb_substr')?mb_substr($sourceText,0,700):substr($sourceText,0,700);
+            $n['size']=max(5.5,min(25,(float)($e['size']??9)));
+            $n['align']=in_array(($e['align']??''),['L','C','R'],true)?$e['align']:'L';
+            $n['bold']=!empty($e['bold']);
+            if(isset($e['italic']))$n['italic']=(bool)$e['italic'];
+            if(isset($e['underline']))$n['underline']=(bool)$e['underline'];
+        } elseif($kind==='table') {
+            ++$tableCount;
+            $provided=is_array($e['columns']??null)?$e['columns']:['no','code','description','qty','unit','rate','discount','taxable','gst','amount'];
+            $n['columns']=array_values(array_unique(array_filter($provided,static fn($c)=>is_string($c)&&isset(invoice_template_columns()[$c]))));
+            if (!in_array('description',$n['columns'],true) || count($n['columns'])<2) throw new InvalidArgumentException('Table requires Description and another column.');
+            $n['size']=max(5.5,min(11,(float)($e['size']??8)));
+            foreach(['header_height'=>[6,16],'row_min_height'=>[6,20],'line_height'=>[3.5,9],'header_size'=>[5.5,11]] as $key=>$range){
+                if(isset($e[$key])){if(!is_numeric($e[$key])||!is_finite((float)$e[$key])||(float)$e[$key]<$range[0]||(float)$e[$key]>$range[1])throw new InvalidArgumentException('Invalid table '.$key.'.');$n[$key]=(float)$e[$key];}
+            }
+            if($h-($n['header_height']??8.2)<max($n['row_min_height']??8.3,3.2+($n['line_height']??max(3.7,$n['size']*.54))))throw new InvalidArgumentException('Table is too short for a single item row.');
+            if ($h<25) throw new InvalidArgumentException('Items table height must be at least 25mm.');
+            if(isset($e['column_styles'])){
+                if(!is_array($e['column_styles']))throw new InvalidArgumentException('Invalid column styles.');
+                $n['column_styles']=[];
+                foreach($e['column_styles'] as $key=>$col){
+                    if(!in_array($key,$n['columns'],true)||!is_array($col))throw new InvalidArgumentException('Invalid column style key.');
+                    $v=[];
+                    if(isset($col['label'])){if(!is_string($col['label'])||strlen($col['label'])>80)throw new InvalidArgumentException('Invalid column label.');$v['label']=$col['label'];}
+                    if(isset($col['weight'])){if(!is_numeric($col['weight'])||!is_finite((float)$col['weight'])||(float)$col['weight']<1||(float)$col['weight']>500)throw new InvalidArgumentException('Column weight must be 1–500.');$v['weight']=(float)$col['weight'];}
+                    if(isset($col['align'])){if(!in_array($col['align'],['L','C','R'],true))throw new InvalidArgumentException('Invalid column alignment.');$v['align']=$col['align'];}
+                    $n['column_styles'][$key]=$v;
+                }
+            }
+            $weight=0;foreach($n['columns'] as $key)$weight+=$n['column_styles'][$key]['weight']??invoice_template_columns()[$key][1];
+            foreach($n['columns'] as $key){$width=$w*($n['column_styles'][$key]['weight']??invoice_template_columns()[$key][1])/$weight;if($width<($key==='description'?8:3))throw new InvalidArgumentException('An item column is too narrow.');}
+
+        } elseif ($kind==='summary') {++$summaryCount;$n['size']=max(6,min(11,(float)($e['size']??8)));if($h<20)throw new InvalidArgumentException('Summary height must be at least 20mm.');
+            if(isset($e['custom']))$n['custom']=(bool)$e['custom'];
+        }
+        if(!in_array($kind,['table','summary'],true)&&isset($e['final_only']))$n['final_only']=(bool)$e['final_only'];
+        $elements[]=$n;
+    }
+    if($tableCount!==1 || $summaryCount!==1) throw new InvalidArgumentException('Template requires exactly one items table and one totals summary.');
+    $table=array_values(array_filter($elements,static fn($v)=>$v['kind']==='table'))[0];
+    $summary=array_values(array_filter($elements,static fn($v)=>$v['kind']==='summary'))[0];
+    if($table['y']+$table['h']>$summary['y']-2)throw new InvalidArgumentException('Items table must end before the totals summary.');
+    if($summary['y']+$summary['h']>203)throw new InvalidArgumentException('Totals summary must end before 203mm.');
+    if(!empty($summary['custom'])&&!array_filter($elements,static fn($v)=>!empty($v['final_only'])&&$v['kind']==='text'&&str_contains($v['text'],'{grand}')))throw new InvalidArgumentException('Custom summary requires a final_only text element containing {grand}.');
+    return ['version'=>1,'elements'=>$elements]+(isset($data['show_page_numbers'])?['show_page_numbers'=>(bool)$data['show_page_numbers']]:[]);
+}
+function distributor_template_decode(string $raw, string $paper): array {
+    $decoded=json_decode($raw,true,64,JSON_THROW_ON_ERROR);
+    if (!is_array($decoded)) throw new InvalidArgumentException('Invalid template definition.');
+    return in_array($paper,['T58','T80'],true) ? automobile_thermal_normalize($decoded,$paper) : invoice_template_normalize($decoded);
+}
+function distributor_template_scope_sql(): string {
+    return '(t.branch_id IS NULL OR t.branch_id=b.id) AND (t.company_id IS NULL OR t.company_id=b.company_id)';
+}
+function invoice_template_resolve(PDO $pdo, int $branchId, string $docType, string $size, string $orientation): ?array {
+    // All layouts must belong to the invoice's authorized branch/company or be shared.
+    $scope=distributor_template_scope_sql();
+    try {
+        $stmt=$pdo->prepare("SELECT t.definition_json FROM invoice_print_templates t JOIN branches b ON b.id=t.branch_id
+            WHERE t.branch_id=? AND t.customer_id=0 AND t.doc_type=? AND t.paper_size=? AND t.orientation=?
+              AND t.status=1 AND $scope ORDER BY t.id DESC");
+        $stmt->execute([$branchId,$docType,$size,$orientation]);
+        foreach($stmt->fetchAll(PDO::FETCH_COLUMN) as $raw) {
+            try { return distributor_template_decode((string)$raw,$size); }
+            catch (InvalidArgumentException|JsonException $e) { error_log('Invalid assigned invoice template: '.$e->getMessage()); }
+        }
+    } catch(PDOException $e) {
+        if(!in_array((string)$e->getCode(),['42S02','42S22'],true)) throw $e;
+    }
+    try {
+        $stmt=$pdo->prepare("SELECT t.definition_json FROM invoice_print_templates t JOIN branches b ON b.id=?
+            WHERE t.doc_type=? AND t.paper_size=? AND t.orientation=? AND t.status=1 AND t.is_default=1 AND t.customer_id IS NULL AND $scope
+            ORDER BY (t.branch_id IS NOT NULL) DESC,(t.company_id IS NOT NULL) DESC,t.updated_at DESC,t.id DESC");
+        $stmt->execute([$branchId,$docType,$size,$orientation]);
+        foreach($stmt->fetchAll(PDO::FETCH_COLUMN) as $raw) {
+            try { return distributor_template_decode((string)$raw,$size); }
+            catch (InvalidArgumentException|JsonException $e) { error_log('Invalid default invoice template: '.$e->getMessage()); }
+        }
+    } catch(PDOException $e) {
+        if(!in_array((string)$e->getCode(),['42S02','42S22'],true)) throw $e;
+    }
+    return null;
+}
+
 const DISTRIBUTOR_ORIGINAL_DESIGN_BUILD = '2026-10-28-PRESERVE-DESIGN-V2';
 header('X-Distributor-Sales-Print-Build: '.DISTRIBUTOR_ORIGINAL_DESIGN_BUILD);
 header('X-Content-Type-Options: nosniff');
@@ -21,6 +208,7 @@ function distributorOriginalPrintError(string $message,int $status=422):void {
     while(ob_get_level()>0) @ob_end_clean();
     header_remove('Content-Type');
     http_response_code($status);
+    if(in_array($GLOBALS['paper']??'', ['T58','T80'],true)){header('Content-Type: application/json; charset=utf-8');exit(json_encode(['success'=>false,'message'=>$message]));}
     header('Content-Type: text/plain; charset=utf-8');
     exit($message);
 }
@@ -31,12 +219,14 @@ if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){
 $body=$_POST;
 if(stripos((string)($_SERVER['CONTENT_TYPE']??''),'application/json')!==false){
     $raw=file_get_contents('php://input');
-    if(!is_string($raw) || strlen($raw)>16384) distributorOriginalPrintError('Invalid print request size.',413);
+    if(!is_string($raw) || strlen($raw)>120000) distributorOriginalPrintError('Invalid print request size.',413);
     $body=json_decode($raw,true);
     if(!is_array($body)) distributorOriginalPrintError('Invalid JSON print request.');
 }
+$preview=($body['template_preview']??false)===true;
+$previewDefinition=null;
 $ref=trim((string)($body['ref']??$body['invoice_ref']??''));
-if($ref==='' || strlen($ref)>700 || !preg_match('~^r1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$~D',$ref)) {
+if(!$preview && ($ref==='' || strlen($ref)>700 || !preg_match('~^r1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$~D',$ref))) {
     distributorOriginalPrintError('Invalid or missing Sales invoice reference. Please print from Sales List.');
 }
 $paper=strtoupper(trim((string)($body['paper_size']??'A4')));
@@ -80,6 +270,43 @@ try {
     require_once __DIR__.'/include/bootstrap.php';
     $user=require_user();
     $branchId=(int)($user['branch_id']??0);
+    if($preview){
+        // Preview is read-only, uses sample financial data, and requires Settings manage permission.
+        $access=require_permission('settings.php',ACTION_MANAGE_APP_SETTINGS);
+        $user=$access['user'];
+        $branchId=(int)((int)$user['role_type']===2?($body['branch_id']??0):($user['branch_id']??0));
+        $pdo=db();
+        $stmt=$pdo->prepare('SELECT b.branch_name,c.company_name FROM branches b JOIN companies c ON c.id=b.company_id WHERE b.id=? AND b.status=1 AND c.status=1');
+        $stmt->execute([$branchId]);$branch=$stmt->fetch(PDO::FETCH_ASSOC);
+        if(!$branch)distributorOriginalPrintError('Select an active business branch.',403);
+        $customer=['customer_name'=>'Sample Customer','customer_code'=>'PREVIEW'];
+        $doc=(string)($body['doc_type']??'');
+        if(!in_array($doc,['SALE','QUOTE'],true))distributorOriginalPrintError('Invalid document type.');
+        $raw=$body['definition_json']??null;
+        if(!is_string($raw)||strlen($raw)>100000)distributorOriginalPrintError('Enter valid template JSON (maximum 100 KB).');
+        try{$previewDefinition=distributor_template_decode($raw,$paper);}
+        catch(InvalidArgumentException|JsonException $e){distributorOriginalPrintError($e->getMessage());}
+        $isQuote=$doc==='QUOTE';
+        $invoice=['document_no'=>'PREVIEW-NOT-VALID'];
+        $setting=static fn(string $key,string $default=''):string=>trim((string)app_setting($key,$default,$branchId));
+        $meta=[
+          'type'=>$doc,'title'=>$isQuote?'PREVIEW - QUOTATION':'PREVIEW - TAX INVOICE','number'=>'PREVIEW-NOT-VALID','date'=>date('d-m-Y'),
+          'company'=>$setting('legal_name')?:$branch['company_name'],'branch'=>$branch['branch_name'],
+          'company_address'=>implode(', ',array_filter([$setting('address_line_1'),$setting('address_line_2'),$setting('city'),$setting('state'),$setting('pincode')])),
+          'company_mobile'=>$setting('business_mobile'),'company_email'=>$setting('business_email'),'gstin'=>$setting('gst_number'),
+          'customer'=>$customer['customer_name'],'customer_code'=>$customer['customer_code'],'customer_address'=>'Sample customer address',
+          'customer_mobile'=>'','customer_gstin'=>'','cashier'=>'Sample salesperson','job'=>'','vehicle'=>'','vehicle_model'=>'','odometer'=>'',
+          'logo'=>autoPrintAsset($setting('company_logo')),'signature'=>autoPrintAsset($setting('digital_signature')),'signatory'=>$setting('authorized_signatory'),
+          'terms'=>$setting('terms_conditions'),'footer'=>$setting('invoice_footer'),'remarks'=>'Preview only - sample values',
+          'tax_mode'=>'GST','subtotal'=>1400.0,'discount'=>0.0,'taxable'=>1400.0,'gst'=>70.0,'round_off'=>0.0,'loyalty'=>0.0,'grand'=>1470.0,
+          'settlement'=>['allocated'=>$isQuote?0:1000,'returned'=>0,'due'=>$isQuote?0:470]
+        ];
+        $items=[];
+        foreach([['PRD001','Sample Bath Soap',2,500],['PRD002','Sample Tea Powder',1,400]] as [$code,$description,$qty,$rate]){
+            $base=$qty*$rate;$tax=round($base*.05,2);
+            $items[]=['line_type'=>'PRODUCT','product_code'=>$code,'charge_code'=>'','description'=>$description,'quantity'=>$qty,'primary_qty'=>$qty,'secondary_qty'=>0,'secondary_unit'=>'','batch'=>'SAMPLE','hsn'=>'','cgst'=>$tax/2,'sgst'=>$tax/2,'igst'=>0,'unit_symbol'=>'PCS','rate'=>$rate,'discount_type'=>1,'discount_value'=>0,'taxable'=>$base,'gst_rate'=>5,'tax_amount'=>$tax,'line_total'=>$base+$tax];
+        }
+    }else{
     if($branchId<1 || (int)($user['role_type']??0)===2) {
         distributorOriginalPrintError('Select an active business branch before printing.',403);
     }
@@ -157,6 +384,7 @@ try {
             'charge_code'=>'',
             'description'=>$description,
             'quantity'=>$qty,
+            'primary_qty'=>$primary,'secondary_qty'=>$secondary,'secondary_unit'=>(string)($item['secondary_unit_symbol']??''),'batch'=>(string)($item['batch_no']??''),'hsn'=>(string)($item['hsn_code']??''),'cgst'=>(float)$item['cgst_amount'],'sgst'=>(float)$item['sgst_amount'],'igst'=>(float)$item['igst_amount'],
             'unit_symbol'=>(string)($item['unit_symbol']??''),
             'rate'=>$rate,
             'discount_type'=>(int)$item['discount_type'],
@@ -245,6 +473,200 @@ try {
         'grand'=>(float)$invoice['grand_total'],
         'settlement'=>$settlement
     ];
+    }
+/** Receipt helpers: one database snapshot feeds PDF and native-agent commands. */
+function automobile_receipt_ascii(string $value):string {
+    $value=str_replace(['₹','–','—','•',"\r","\t"],['Rs. ','-','-','*','',' '],$value);
+    if(function_exists('iconv'))$value=@iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$value)?:$value;
+    return trim(preg_replace('/[^\x20-\x7E]/','?',str_replace("\n",' ',$value))??'');
+}
+function automobile_receipt_wrap(string $value,int $columns):array {
+    $value=automobile_receipt_ascii($value);
+    if($value==='')return [];
+    return explode("\n",wordwrap($value,$columns,"\n",true));
+}
+function automobile_receipt_money($n):string{return number_format((float)$n,2,'.',',');}
+function automobile_receipt_lines(array $meta,array $rows,array $groups,array $config,string $paper):array {
+    $cols=$paper==='T58'?32:42;
+    $output=[];
+    $add=static function(string $text='',bool $bold=false,string $align='left')use(&$output,$cols):void {
+        $output[]=['text'=>substr(automobile_receipt_ascii($text),0,$cols),'bold'=>$bold,'align'=>$align];
+    };
+    $wrapped=static function(string $text,bool $bold=false,string $align='left')use(&$add,$cols):void {
+        foreach(automobile_receipt_wrap($text,$cols) as $line)$add($line,$bold,$align);
+    };
+    $rule=str_repeat('-', $cols);
+    if(isset($config['elements'])){
+        $values=[];
+        foreach(['company','branch','company_address','company_mobile','company_email','gstin','title','number','date','customer','customer_code','customer_address','customer_mobile','customer_gstin','cashier','terms','footer','remarks','signatory'] as $key)$values[$key]=(string)($meta[$key]??'');
+        foreach(['subtotal','discount','taxable','gst','round_off','grand'] as $key)$values[$key]=automobile_receipt_money($meta[$key]??0);
+        $values['paid']=automobile_receipt_money($meta['settlement']['allocated']??0);$values['balance']=automobile_receipt_money($meta['settlement']['due']??0);
+        $due=(float)($meta['settlement']['due']??0);
+        foreach($config['elements'] as $element){
+            switch($element['type']){
+            case 'text':
+                $text=preg_replace_callback('/\{([a-z_]+)\}/',static fn($m)=>$values[$m[1]]??'', $element['value']);
+                foreach(explode("\n",$text) as $part)$wrapped($part,$element['bold'],$element['align']);break;
+            case 'separator':$add($rule);break;
+            case 'blank':$add('');break;
+            case 'table':
+    foreach($rows as $index=>$row){
+        $code=$row['product_code']?:($row['charge_code']?:'SERVICE');
+        $wrapped(($index+1).'. '.(string)$row['description'],true);
+        $qty=rtrim(rtrim(number_format((float)$row['quantity'],3,'.',''),'0'),'.');
+        $unit=(string)($row['unit_symbol']??'');
+        $rate=automobile_receipt_money($row['rate']);$line=automobile_receipt_money($row['line_total']);
+        $left=$qty.($unit?' '.$unit:'').' x '.$rate;
+        $space=$cols-strlen($left)-strlen($line);
+        if($space<1){$add($left);$add($line,false,'right');}
+        else $add($left.str_repeat(' ',$space).$line);
+        if($config['show_items_gst'] && (float)$row['gst_rate']>0) {
+            $add('  GST '.number_format((float)$row['gst_rate'],2).'% / Tax '.automobile_receipt_money($row['tax_amount']));
+        }
+    }
+                break;
+            case 'summary':
+    $details=[
+      ['Subtotal',$meta['subtotal']],
+      ['Discount',$meta['discount']],
+      ['Taxable',$meta['taxable']],
+      ['GST',$meta['gst']],
+    ];
+    foreach($details as [$label,$value]){
+        if($label!=='Subtotal' && abs((float)$value)<.005)continue;
+        $right=automobile_receipt_money($value);$space=max(1,$cols-strlen($label)-strlen($right));
+        $add($label.str_repeat(' ',$space).$right);
+    }
+    if(abs((float)$meta['round_off'])>=.005){
+        $right=automobile_receipt_money($meta['round_off']);$add('Round Off'.str_repeat(' ',max(1,$cols-9-strlen($right))).$right);
+    }
+    if(abs((float)$meta['loyalty'])>=.005){
+        $right=automobile_receipt_money($meta['loyalty']);$add('Loyalty'.str_repeat(' ',max(1,$cols-7-strlen($right))).$right);
+    }
+    $right=automobile_receipt_money($meta['grand']);
+    $add('TOTAL'.str_repeat(' ',max(1,$cols-5-strlen($right))).$right,true);
+                break;
+            case 'payments':
+    if($config['show_payments'] && $meta['type']==='SALE'){
+        $right=automobile_receipt_money($meta['settlement']['allocated']??0);
+        $add('Settled'.str_repeat(' ',max(1,$cols-7-strlen($right))).$right);
+        $right=automobile_receipt_money($due);
+        $add('BALANCE'.str_repeat(' ',max(1,$cols-7-strlen($right))).$right,true);
+    }
+                break;
+            case 'tax_summary':
+    if($config['show_tax_breakup'] && $meta['tax_mode']==='GST' && count($groups)){
+        $add($rule);$add('TAX SUMMARY',true);
+        foreach($groups as $g){
+            $wrapped(number_format((float)$g['rate'],2).'% Base '.automobile_receipt_money($g['taxable']).' Tax '.automobile_receipt_money($g['tax']));
+        }
+    }
+                break;
+            }
+        }
+        return $output;
+    }
+    if($config['header_text']!=='')$wrapped($config['header_text'],true,'center');
+    $wrapped($meta['company'],true,'center');
+    $wrapped($meta['branch'],false,'center');
+    if($config['show_address'] && $meta['company_address'])$wrapped($meta['company_address'],false,'center');
+    if($meta['company_mobile'])$wrapped('Phone: '.$meta['company_mobile'],false,'center');
+    if($config['show_gstin'] && $meta['gstin'])$wrapped('GSTIN: '.$meta['gstin'],false,'center');
+    $add($rule);
+    $add($meta['title'],true,'center');
+    $wrapped('No: '.$meta['number'],true);
+    $add('Date: '.$meta['date']);
+    if($config['show_customer']){
+        $wrapped('Customer: '.$meta['customer']);
+        if($meta['customer_mobile'])$wrapped('Mobile: '.$meta['customer_mobile']);
+        if($config['show_address'] && $meta['customer_address'])$wrapped('Address: '.$meta['customer_address']);
+    }
+    if($config['show_vehicle']){
+        if($meta['job'])$wrapped('Job: '.$meta['job']);
+        if($meta['vehicle'])$wrapped('Vehicle: '.$meta['vehicle']);
+        if($meta['vehicle_model'])$wrapped('Model: '.$meta['vehicle_model']);
+    }
+    $add($rule);
+    foreach($rows as $index=>$row){
+        $code=$row['product_code']?:($row['charge_code']?:'SERVICE');
+        $wrapped(($index+1).'. '.(string)$row['description'],true);
+        $qty=rtrim(rtrim(number_format((float)$row['quantity'],3,'.',''),'0'),'.');
+        $unit=(string)($row['unit_symbol']??'');
+        $rate=automobile_receipt_money($row['rate']);$line=automobile_receipt_money($row['line_total']);
+        $left=$qty.($unit?' '.$unit:'').' x '.$rate;
+        $space=$cols-strlen($left)-strlen($line);
+        if($space<1){$add($left);$add($line,false,'right');}
+        else $add($left.str_repeat(' ',$space).$line);
+        if($config['show_items_gst'] && (float)$row['gst_rate']>0) {
+            $add('  GST '.number_format((float)$row['gst_rate'],2).'% / Tax '.automobile_receipt_money($row['tax_amount']));
+        }
+    }
+    $add($rule);
+    $due=(float)($meta['settlement']['due']??0);
+    $details=[
+      ['Subtotal',$meta['subtotal']],
+      ['Discount',$meta['discount']],
+      ['Taxable',$meta['taxable']],
+      ['GST',$meta['gst']],
+    ];
+    foreach($details as [$label,$value]){
+        if($label!=='Subtotal' && abs((float)$value)<.005)continue;
+        $right=automobile_receipt_money($value);$space=max(1,$cols-strlen($label)-strlen($right));
+        $add($label.str_repeat(' ',$space).$right);
+    }
+    if(abs((float)$meta['round_off'])>=.005){
+        $right=automobile_receipt_money($meta['round_off']);$add('Round Off'.str_repeat(' ',max(1,$cols-9-strlen($right))).$right);
+    }
+    if(abs((float)$meta['loyalty'])>=.005){
+        $right=automobile_receipt_money($meta['loyalty']);$add('Loyalty'.str_repeat(' ',max(1,$cols-7-strlen($right))).$right);
+    }
+    $right=automobile_receipt_money($meta['grand']);
+    $add('TOTAL'.str_repeat(' ',max(1,$cols-5-strlen($right))).$right,true);
+    if($config['show_payments'] && $meta['type']==='SALE'){
+        $right=automobile_receipt_money($meta['settlement']['allocated']??0);
+        $add('Settled'.str_repeat(' ',max(1,$cols-7-strlen($right))).$right);
+        $right=automobile_receipt_money($due);
+        $add('BALANCE'.str_repeat(' ',max(1,$cols-7-strlen($right))).$right,true);
+    }
+    if($config['show_tax_breakup'] && $meta['tax_mode']==='GST' && count($groups)){
+        $add($rule);$add('TAX SUMMARY',true);
+        foreach($groups as $g){
+            $wrapped(number_format((float)$g['rate'],2).'% Base '.automobile_receipt_money($g['taxable']).' Tax '.automobile_receipt_money($g['tax']));
+        }
+    }
+    $add($rule);
+    if($meta['terms'])$wrapped($meta['terms']);
+    $wrapped($config['footer_text']!==''?$config['footer_text']:($meta['footer']?:'Thank you for your business'),false,'center');
+    $add('');
+    return $output;
+}
+
+$taxGroups = [];
+foreach ($items as $row) {
+    $rate = (float)$row['gst_rate'];
+    $key = number_format($rate, 2, '.', '');
+    if (!isset($taxGroups[$key])) {
+        $taxGroups[$key] = ['rate' => $rate, 'taxable' => 0.0, 'tax' => 0.0];
+    }
+    $taxGroups[$key]['taxable'] += (float)$row['taxable'];
+    $taxGroups[$key]['tax'] += (float)$row['tax_amount'];
+}
+ksort($taxGroups, SORT_NUMERIC);
+    $typeKey=$isQuote?'QUOTE':'SALE';
+    if(in_array($paper,['T58','T80'],true)){
+        $printStage='thermal command generation';
+        $thermal=$previewDefinition??invoice_template_resolve($pdo,$branchId,$typeKey,$paper,'P')??automobile_thermal_starter($paper);
+        $thermal=automobile_thermal_normalize($thermal,$paper);
+        $lines=automobile_receipt_lines($meta,$items,$taxGroups,$thermal,$paper);
+        $commands=[];
+        if($preview)$commands[]=['type'=>'text','value'=>'SAMPLE PREVIEW - NOT AN INVOICE','align'=>'center','bold'=>true,'size'=>'normal'];
+        foreach($lines as $line)$commands[]=['type'=>'text','value'=>$line['text'],'align'=>$line['align'],'bold'=>$line['bold'],'size'=>'normal'];
+        if($thermal['print']['feed_lines'])$commands[]=['type'=>'feed','lines'=>$thermal['print']['feed_lines']];
+        if($thermal['print']['auto_cut'])$commands[]=['type'=>'cut'];
+        while(ob_get_level()>0)ob_end_clean();
+        header_remove('Content-Type');header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['success'=>true,'message'=>'Thermal commands ready.','data'=>['commands'=>$commands,'width_mm'=>$paper==='T58'?58:80,'copies'=>$thermal['print']['copies']]],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);exit;
+    }
     $printStage='load FPDF';
     if(!class_exists('FPDF')){
         foreach([
@@ -606,148 +1028,7 @@ final class AutomobileSalesPDF extends FPDF
     }
 }
 
-$taxGroups = [];
-foreach ($items as $row) {
-    $rate = (float)$row['gst_rate'];
-    $key = number_format($rate, 2, '.', '');
-    if (!isset($taxGroups[$key])) {
-        $taxGroups[$key] = ['rate' => $rate, 'taxable' => 0.0, 'tax' => 0.0];
-    }
-    $taxGroups[$key]['taxable'] += (float)$row['taxable'];
-    $taxGroups[$key]['tax'] += (float)$row['tax_amount'];
-}
-ksort($taxGroups, SORT_NUMERIC);
 
-function invoice_template_default_definition(): array {
-    return ['version'=>1,'elements'=>[
-        ['id'=>'title','kind'=>'text','text'=>'{title}','x'=>7,'y'=>5,'w'=>283,'h'=>8,'size'=>15,'bold'=>true,'align'=>'C'],
-        ['id'=>'companybox','kind'=>'box','x'=>7,'y'=>15,'w'=>112,'h'=>42],
-        ['id'=>'customerbox','kind'=>'box','x'=>119,'y'=>15,'w'=>99,'h'=>42],
-        ['id'=>'invoicebox','kind'=>'box','x'=>218,'y'=>15,'w'=>72,'h'=>42],
-        ['id'=>'logo','kind'=>'logo','x'=>9,'y'=>20,'w'=>20,'h'=>18],
-        ['id'=>'company','kind'=>'text','text'=>'{company}','x'=>31,'y'=>18,'w'=>86,'h'=>7,'size'=>11,'bold'=>true],
-        ['id'=>'branch','kind'=>'text','text'=>'{branch}','x'=>31,'y'=>26,'w'=>86,'h'=>5,'size'=>8],
-        ['id'=>'address','kind'=>'text','text'=>'{company_address}','x'=>10,'y'=>34,'w'=>106,'h'=>5,'size'=>7.5],
-        ['id'=>'companyphone','kind'=>'text','text'=>'Phone: {company_mobile}','x'=>10,'y'=>42,'w'=>106,'h'=>5,'size'=>8],
-        ['id'=>'companygst','kind'=>'text','text'=>'GSTIN: {gstin}','x'=>10,'y'=>49,'w'=>106,'h'=>5,'size'=>8],
-        ['id'=>'billto','kind'=>'text','text'=>'BILL TO','x'=>121,'y'=>17,'w'=>95,'h'=>5,'size'=>8,'bold'=>true],
-        ['id'=>'customer','kind'=>'text','text'=>'{customer}','x'=>121,'y'=>23,'w'=>95,'h'=>7,'size'=>11,'bold'=>true],
-        ['id'=>'customeraddress','kind'=>'text','text'=>'{customer_address}','x'=>121,'y'=>32,'w'=>95,'h'=>5,'size'=>7.5],
-        ['id'=>'customerphone','kind'=>'text','text'=>'Phone: {customer_mobile}','x'=>121,'y'=>42,'w'=>95,'h'=>5,'size'=>8],
-        ['id'=>'customergst','kind'=>'text','text'=>'GSTIN: {customer_gstin}','x'=>121,'y'=>49,'w'=>95,'h'=>5,'size'=>8],
-        ['id'=>'invno','kind'=>'text','text'=>'No: {number}','x'=>220,'y'=>19,'w'=>68,'h'=>7,'size'=>9,'bold'=>true],
-        ['id'=>'date','kind'=>'text','text'=>'Date: {date}','x'=>220,'y'=>29,'w'=>68,'h'=>6,'size'=>9],
-        ['id'=>'cashier','kind'=>'text','text'=>'By: {cashier}','x'=>220,'y'=>39,'w'=>68,'h'=>6,'size'=>8],
-        ['id'=>'job','kind'=>'text','text'=>'Job: {job}   Vehicle: {vehicle}','x'=>9,'y'=>59,'w'=>279,'h'=>7,'size'=>8],
-        ['id'=>'separator','kind'=>'line','x'=>7,'y'=>68,'w'=>283,'h'=>0],
-        ['id'=>'items','kind'=>'table','x'=>7,'y'=>73,'w'=>283,'h'=>77,'size'=>8,'columns'=>['no','code','description','qty','unit','rate','discount','taxable','gst','amount']],
-        ['id'=>'totals','kind'=>'summary','x'=>7,'y'=>153,'w'=>283,'h'=>45,'size'=>8],
-        ['id'=>'footer','kind'=>'text','text'=>'{footer}','x'=>7,'y'=>199,'w'=>260,'h'=>4,'size'=>7],
-    ]];
-}
-function invoice_template_columns(): array {
-    return [
-        'no'=>['No',10,'C'], 'code'=>['Code',20,'L'], 'description'=>['Product / Service',80,'L'],
-        'qty'=>['Qty',17,'R'], 'unit'=>['Unit',17,'C'], 'rate'=>['Rate',25,'R'],
-        'discount'=>['Disc.',23,'R'], 'taxable'=>['Taxable',31,'R'],
-        'gst'=>['GST %',20,'R'], 'amount'=>['Amount',40,'R']
-    ];
-}
-/** Thermal receipt templates use compact row-flow options, not the A4 canvas. */
-function automobile_thermal_starter(string $paper='T80'): array {
-    $paper = $paper === 'T58' ? 'T58' : 'T80';
-    return ['version'=>1,'mode'=>'thermal','paper'=>$paper,
-      'header_text'=>'','footer_text'=>'Thank you for your business',
-      'show_address'=>true,'show_gstin'=>true,'show_customer'=>true,
-      'show_vehicle'=>true,'show_items_gst'=>true,'show_tax_breakup'=>true,
-      'show_payments'=>true,'print'=>['copies'=>1,'feed_lines'=>4,'auto_cut'=>true]];
-}
-function automobile_thermal_normalize(array $data,?string $expectedPaper=null):array {
-    $paper=(string)($data['paper']??$expectedPaper??'T80');
-    if(!in_array($paper,['T58','T80'],true))throw new InvalidArgumentException('Choose 58mm or 80mm thermal paper.');
-    if($expectedPaper!==null&&$paper!==$expectedPaper)throw new InvalidArgumentException('Thermal template paper profile mismatch.');
-    if((int)($data['version']??0)!==1 || ($data['mode']??'')!=='thermal')throw new InvalidArgumentException('Invalid thermal template version.');
-    $short=function($value,int $max):string{
-        $value=trim((string)$value);
-        return function_exists('mb_substr')?mb_substr($value,0,$max):substr($value,0,$max);
-    };
-    $result=['version'=>1,'mode'=>'thermal','paper'=>$paper,
-      'header_text'=>$short($data['header_text']??'',120),
-      'footer_text'=>$short($data['footer_text']??'Thank you for your business',500)];
-    foreach(['show_address','show_gstin','show_customer','show_vehicle','show_items_gst','show_tax_breakup','show_payments'] as $key){$result[$key]=!empty($data[$key]);}
-    $print=is_array($data['print']??null)?$data['print']:[];
-    $result['print']=['copies'=>max(1,min(5,(int)($print['copies']??1))),
-       'feed_lines'=>max(0,min(12,(int)($print['feed_lines']??4))),
-       'auto_cut'=>!empty($print['auto_cut'])];
-    return $result;
-}
-function invoice_template_normalize($data): array {
-    if (!is_array($data) || (int)($data['version']??0)!==1 || !is_array($data['elements']??null)) {
-        throw new InvalidArgumentException('Invalid template JSON version or elements.');
-    }
-    if (count($data['elements'])>65) throw new InvalidArgumentException('Maximum 65 elements allowed.');
-    $allowed=['text','logo','line','box','table','summary'];
-    $elements=[];$used=[];$tableCount=0;$summaryCount=0;
-    foreach ($data['elements'] as $i=>$e) {
-        if (!is_array($e)) throw new InvalidArgumentException('Invalid element at index '.$i);
-        $kind=(string)($e['kind']??'');
-        if (!in_array($kind,$allowed,true)) throw new InvalidArgumentException('Unsupported element type.');
-        $id=substr(preg_replace('/[^a-zA-Z0-9_-]/','',(string)($e['id']??('el'.$i))),0,45);
-        if ($id==='' || isset($used[$id])) throw new InvalidArgumentException('Duplicate or invalid element ID.');
-        $used[$id]=1;
-        $x=(float)($e['x']??0);$y=(float)($e['y']??0);$w=(float)($e['w']??0);$h=(float)($e['h']??0);
-        foreach ([$x,$y,$w,$h] as $n) if (!is_finite($n)) throw new InvalidArgumentException('Invalid coordinates.');
-        if ($x<0 || $y<0 || $w<0 || $h<0 || $x>297 || $y>210 || $x+$w>297.05 || $y+$h>210.05) {
-            throw new InvalidArgumentException('An element exceeds the 297 × 210 mm design canvas.');
-        }
-        if ($w<1 || ($h<1 && !in_array($kind,['line'],true))) throw new InvalidArgumentException('Element dimensions too small.');
-        $n=['id'=>$id,'kind'=>$kind,'x'=>round($x,2),'y'=>round($y,2),'w'=>round($w,2),'h'=>round($h,2)];
-        if ($kind==='text') {
-            $sourceText=(string)($e['text']??'');
-            $n['text']=function_exists('mb_substr')?mb_substr($sourceText,0,700):substr($sourceText,0,700);
-            $n['size']=max(5.5,min(25,(float)($e['size']??9)));
-            $n['align']=in_array(($e['align']??''),['L','C','R'],true)?$e['align']:'L';
-            $n['bold']=!empty($e['bold']);
-        } elseif($kind==='table') {
-            ++$tableCount;
-            $provided=is_array($e['columns']??null)?$e['columns']:array_keys(invoice_template_columns());
-            $n['columns']=array_values(array_unique(array_filter($provided,static fn($c)=>is_string($c)&&isset(invoice_template_columns()[$c]))));
-            if (!in_array('description',$n['columns'],true) || count($n['columns'])<2) throw new InvalidArgumentException('Table requires Description and another column.');
-            $n['size']=max(5.5,min(11,(float)($e['size']??8)));
-            if ($h<25) throw new InvalidArgumentException('Items table height must be at least 25mm.');
-        } elseif ($kind==='summary') {++$summaryCount;$n['size']=max(6,min(11,(float)($e['size']??8)));if($h<20)throw new InvalidArgumentException('Summary height must be at least 20mm.');}
-        $elements[]=$n;
-    }
-    if($tableCount!==1 || $summaryCount!==1) throw new InvalidArgumentException('Template requires exactly one items table and one totals summary.');
-    $table=array_values(array_filter($elements,static fn($v)=>$v['kind']==='table'))[0];
-    $summary=array_values(array_filter($elements,static fn($v)=>$v['kind']==='summary'))[0];
-    if($table['y']+$table['h']>$summary['y']-2)throw new InvalidArgumentException('Items table must end before the totals summary.');
-    if($summary['y']+$summary['h']>203)throw new InvalidArgumentException('Totals summary must end before 203mm.');
-    return ['version'=>1,'elements'=>$elements];
-}
-function invoice_template_resolve(PDO $pdo, int $branchId, string $docType, string $size, string $orientation): ?array {
-    // Installer may not have been run. Existing FPDF still prints normally.
-    try {
-        $stmt=$pdo->prepare('SELECT definition_json FROM invoice_print_templates
-          WHERE (branch_id=? OR branch_id IS NULL) AND doc_type=? AND is_default=1
-            AND paper_size=? AND orientation=?
-          ORDER BY (branch_id IS NOT NULL) DESC, updated_at DESC, id DESC LIMIT 1');
-        $stmt->execute([$branchId,$docType,$size,$orientation]);
-        $raw=$stmt->fetchColumn();
-        if(!is_string($raw)||$raw==='')return null;
-        $decoded=json_decode($raw,true);
-        if(!is_array($decoded))return null;
-        return in_array($size,['T58','T80'],true)
-          ? automobile_thermal_normalize($decoded,$size)
-          : invoice_template_normalize($decoded);
-    } catch(PDOException $e) {
-        if(in_array((string)$e->getCode(),['42S02','42S22'],true))return null;
-        throw $e;
-    } catch(InvalidArgumentException $e) {
-        error_log('Invalid invoice template: '.$e->getMessage());
-        return null;
-    }
-}
 
 /**
  * FPDF renderer for the Invoice Designer. Called from sales-print.php after the
@@ -762,6 +1043,8 @@ final class AutomobileTemplateInvoicePDF extends FPDF {
     private string $paperChoice;
     private string $orientationChoice;
     private bool $continued=false;
+    private string $elementFont='Arial';
+    private string $elementStyle='';
     private array $table;
     private array $summary;
 
@@ -807,15 +1090,15 @@ final class AutomobileTemplateInvoicePDF extends FPDF {
     }
     private function singleText(float $x,float $y,float $w,float $h,string $value,float $size=9,bool $bold=false,string $align='L'):void {
         $value=$this->safe(preg_replace('/\s+/u',' ',trim($value))??'');
-        $font=max(5.2,$size);$style=$bold?'B':'';
-        $this->SetFont('Arial',$style,$font);
+        $font=max(5.2,$size);$style=($bold?'B':'').$this->elementStyle;
+        $this->SetFont($this->elementFont,$style,$font);
         $max=max(1,$w-1.2);
-        while($font>5.5 && $this->GetStringWidth($value)>$max){$font-=.3;$this->SetFont('Arial',$style,$font);}
+        while($font>5.5 && $this->GetStringWidth($value)>$max){$font-=.3;$this->SetFont($this->elementFont,$style,$font);}
         while($value!=='' && $this->GetStringWidth($value)>$max){$value=substr($value,0,-1);}
         $this->SetXY($x,$y);$this->Cell($w,$h,$value,0,0,$align);
     }
     private function wrap(string $str,float $maxWidth,float $font):array {
-        $this->SetFont('Arial','',$font);
+        $this->SetFont($this->elementFont,'',$font);
         $lines=[];
         foreach(explode("\n",str_replace(["\r\n","\r"],"\n",$str)) as $paragraph){
             $words=preg_split('/\s+/u',trim($paragraph))?:[];
@@ -846,42 +1129,56 @@ final class AutomobileTemplateInvoicePDF extends FPDF {
         $ty=$this->h*(1-$factor)-$top;
         $this->_out(sprintf('q %.6F 0 0 %.6F %.4F %.4F cm',$factor,$factor,$left*$this->k,$ty*$this->k));
     }
+    private function applyJsonStyle(array $e):void {
+        $rgb=static fn(string $c):array=>[hexdec(substr($c,1,2)),hexdec(substr($c,3,2)),hexdec(substr($c,5,2))];
+        $this->SetTextColor(...$rgb($e['color']??'#161E2A'));
+        $this->SetDrawColor(...$rgb($e['border_color']??'#2D343E'));
+        $this->SetFillColor(...$rgb($e['fill_color']??'#FFFFFF'));
+        $this->SetLineWidth($e['line_width']??.2);
+        $this->elementFont=$e['font']??'Arial';
+        $this->elementStyle=(!empty($e['italic'])?'I':'').(!empty($e['underline'])?'U':'');
+    }
+    private function drawJsonElement(array $e):void {
+        $this->applyJsonStyle($e);$type=$e['kind'];
+        $x=(float)$e['x'];$y=(float)$e['y'];$w=(float)$e['w'];$h=(float)$e['h'];
+        if($type==='text'){
+            if(isset($e['fill_color']))$this->Rect($x,$y,$w,$h,'F');
+            $text=$this->tokenText((string)$e['text']);
+            if($this->continued && strpos((string)$e['text'],'{title}')!==false)$text.=' - CONTINUED';
+            $this->singleText($x,$y,$w,$h,$text,(float)$e['size'],(bool)$e['bold'],(string)$e['align']);
+        }elseif($type==='box'){$this->Rect($x,$y,$w,$h,isset($e['fill_color'])?'DF':'D');
+        }elseif($type==='line'){$this->Line($x,$y,$x+$w,$y+$h);
+        }elseif(in_array($type,['logo','signature'],true)&&!empty($this->invoiceData[$type])){
+            try{$this->Image($this->invoiceData[$type],$x,$y,$w,$h);}catch(Throwable $ignore){}
+        }
+    }
     public function Header():void {
         $this->coordinateScale();
-        $this->SetDrawColor(45,52,62);$this->SetTextColor(22,30,42);$this->SetLineWidth(.2);
         foreach($this->template['elements'] as $e){
-            $type=$e['kind'];
-            if(in_array($type,['table','summary'],true))continue;
-            $x=(float)$e['x'];$y=(float)$e['y'];$w=(float)$e['w'];$h=(float)$e['h'];
-            if($type==='text'){
-                $text=$this->tokenText((string)$e['text']);
-                if($this->continued && strpos((string)$e['text'],'{title}')!==false)$text.=' - CONTINUED';
-                $this->singleText($x,$y,$w,$h,$text,(float)$e['size'],(bool)$e['bold'],(string)$e['align']);
-            }elseif($type==='box'){$this->Rect($x,$y,$w,$h);
-            }elseif($type==='line'){$this->Line($x,$y,$x+$w,$y+$h);
-            }elseif($type==='logo'&&!empty($this->invoiceData['logo'])){
-                try{$this->Image($this->invoiceData['logo'],$x,$y,$w,$h);}catch(Throwable $ignore){}
-            }
+            if(in_array($e['kind'],['table','summary'],true)||!empty($e['final_only']))continue;
+            $this->drawJsonElement($e);
         }
         $this->tableHeader();
     }
     public function Footer():void {
-        $this->singleText(7,204,283,4,'Page '.$this->PageNo().' / {nb}',7,false,'R');
+        $this->applyJsonStyle([]);
+        $preview=str_starts_with($this->invoiceData['number'],'PREVIEW-');
+        if($preview||($this->template['show_page_numbers']??true))$this->singleText(7,204,283,4,($preview?'SAMPLE PREVIEW - NOT AN INVOICE | ':'').'Page '.$this->PageNo().' / {nb}',7,false,'R');
         $this->_out('Q');
     }
     private function columnWidths():array {
         $cols=$this->table['columns'];$all=invoice_template_columns();$sum=0;
-        foreach($cols as $c)$sum+=$all[$c][1];
+        foreach($cols as $c)$sum+=$this->table['column_styles'][$c]['weight']??$all[$c][1];
         $widths=[];
-        foreach($cols as $c)$widths[$c]=$this->table['w']*($all[$c][1]/$sum);
+        foreach($cols as $c)$widths[$c]=$this->table['w']*(($this->table['column_styles'][$c]['weight']??$all[$c][1])/$sum);
         return $widths;
     }
     private function tableHeader():void {
-        $e=$this->table;$x=$e['x'];$y=$e['y'];$headHeight=8.2;
-        $this->SetFillColor(239,242,246);
+        $e=$this->table;$x=$e['x'];$y=$e['y'];$headHeight=$e['header_height']??8.2;
+        $this->applyJsonStyle($e);$color=$e['header_color']??'#EFF2F6';$this->SetFillColor(hexdec(substr($color,1,2)),hexdec(substr($color,3,2)),hexdec(substr($color,5,2)));
         foreach($this->columnWidths() as $key=>$width){
             $this->Rect($x,$y,$width,$headHeight,'DF');
-            $this->singleText($x+.6,$y+1.3,$width-1.2,5.4,invoice_template_columns()[$key][0],min(8,(float)$e['size']),true,$key==='description'?'L':'C');
+            $this->singleText($x+.6,$y+.6,$width-1.2,$headHeight-1.2,($e['column_styles'][$key]['label']??invoice_template_columns()[$key][0]),($e['header_size']??min(8,(float)$e['size'])),true,$key==='description'?'L':'C');
             $x+=$width;
         }
     }
@@ -890,6 +1187,9 @@ final class AutomobileTemplateInvoicePDF extends FPDF {
             case 'no':return (string)$number;
             case 'code':return (string)($row['product_code']?:$row['charge_code']?:'SERVICE');
             case 'description':return (string)$row['description'];
+            case 'primary_qty':case 'secondary_qty':return rtrim(rtrim(number_format((float)($row[$key]??0),3,'.',''),'0'),'.');
+            case 'batch':case 'hsn':case 'secondary_unit':return (string)($row[$key]??'');
+            case 'cgst':case 'sgst':case 'igst':case 'tax_amount':return $this->money($row[$key]??0);
             case 'qty':return rtrim(rtrim(number_format((float)$row['quantity'],3,'.',''),'0'),'.');
             case 'unit':return (string)($row['unit_symbol']?:($row['line_type']==='CHARGE'?'Service':'-'));
             case 'rate':return $this->money($row['rate']);
@@ -900,23 +1200,23 @@ final class AutomobileTemplateInvoicePDF extends FPDF {
         } return '';
     }
     private function printRow(array $row,int $rowNum,array $descriptionLines,float $y,bool $firstPart):float {
-        $e=$this->table;$font=(float)$e['size'];$lineHeight=max(3.7,$font*.54);
-        $h=max(8.3,3.2+count($descriptionLines)*$lineHeight);
+        $e=$this->table;$this->applyJsonStyle($e);$font=(float)$e['size'];$lineHeight=$e['line_height']??max(3.7,$font*.54);
+        $h=max($e['row_min_height']??8.3,3.2+count($descriptionLines)*$lineHeight);
         $x=$e['x'];
         foreach($this->columnWidths() as $key=>$w){
-            $this->Rect($x,$y,$w,$h);
+            $this->Rect($x,$y,$w,$h,isset($e['fill_color'])?'DF':'D');
             if($key==='description'){
-                foreach($descriptionLines as $i=>$part){$this->singleText($x+1.3,$y+1.5+$i*$lineHeight,$w-2.6,$lineHeight,$part,$font);}
+                foreach($descriptionLines as $i=>$part){$this->singleText($x+1.3,$y+1.5+$i*$lineHeight,$w-2.6,$lineHeight,$part,$font,false,$e['column_styles'][$key]['align']??'L');}
             }elseif($firstPart){
                 $info=invoice_template_columns()[$key];
-                $this->singleText($x+.5,$y+($h-5)/2,$w-1,5,$this->getValue($key,$row,$rowNum),$font,false,$info[2]);
+                $this->singleText($x+.5,$y+($h-5)/2,$w-1,5,$this->getValue($key,$row,$rowNum),$font,false,$e['column_styles'][$key]['align']??$info[2]);
             }
             $x+=$w;
         }
         return $h;
     }
     private function tableEmptyBottom(float $y):void {
-        $e=$this->table;$end=$e['y']+$e['h'];$x=$e['x'];
+        $e=$this->table;$this->applyJsonStyle($e);$end=$e['y']+$e['h'];$x=$e['x'];
         if($y>$end+.01)throw new RuntimeException('Items table overflowed configured height.');
         if($y>=$end) return;
         $this->Line($x,$y,$x+$e['w'],$y);
@@ -928,16 +1228,17 @@ final class AutomobileTemplateInvoicePDF extends FPDF {
         $this->AddPage();
         $table=$this->table;
         $end=$table['y']+$table['h'];
-        $start=$table['y']+8.2;
+        $start=$table['y']+($table['header_height']??8.2);
+        $lineHeight=$table['line_height']??max(3.7,(float)$table['size']*.54);
         $y=$start;
         $columnWidths=$this->columnWidths();
-        $maxCharsLines=max(1,(int)floor(($end-$start-4)/max(3.7,(float)$table['size']*.54)));
+        $maxCharsLines=max(1,(int)floor(($end-$start-4)/$lineHeight));
         foreach($rows as $i=>$r){
             $lines=$this->wrap((string)$r['description'],max(2,$columnWidths['description']-2.8),(float)$table['size']);
             $first=true;
             while($lines){
                 $chunk=array_splice($lines,0,$maxCharsLines);
-                $rowHeight=max(8.3,3.2+count($chunk)*max(3.7,(float)$table['size']*.54));
+                $rowHeight=max($table['row_min_height']??8.3,3.2+count($chunk)*$lineHeight);
                 if($y+$rowHeight>$end+.001){
                     $this->tableEmptyBottom($y);
                     $this->continued=true;$this->AddPage();$y=$start;
@@ -947,13 +1248,14 @@ final class AutomobileTemplateInvoicePDF extends FPDF {
             }
         }
         $this->tableEmptyBottom($y);
-        $this->drawSummary($taxGroups);
+        if(empty($this->summary['custom']))$this->drawSummary($taxGroups);
+        foreach($this->template['elements'] as $e)if(!empty($e['final_only']))$this->drawJsonElement($e);
     }
     private function drawSummary(array $groups):void {
-        $e=$this->summary;$m=$this->invoiceData;
+        $e=$this->summary;$this->applyJsonStyle($e);$m=$this->invoiceData;
         $x=$e['x'];$y=$e['y'];$w=$e['w'];$h=$e['h'];
         $segment=$w/3;
-        for($k=0;$k<3;$k++)$this->Rect($x+$k*$segment,$y,$segment,$h);
+        for($k=0;$k<3;$k++)$this->Rect($x+$k*$segment,$y,$segment,$h,isset($e['fill_color'])?'DF':'D');
         $font=min(8.5,(float)$e['size']);$left=$x+2;
         $this->singleText($left,$y+1,$segment-4,5,'GST / TAX SUMMARY',9,true);
         if($m['tax_mode']==='NON_GST'){
@@ -1000,164 +1302,7 @@ function automobile_invoice_template_output(array $definition,array $meta,array 
     exit;
 }
 
-/** Receipt helpers: one database snapshot feeds PDF and native-agent commands. */
-function automobile_receipt_ascii(string $value):string {
-    $value=str_replace(['₹','–','—','•',"\r","\t"],['Rs. ','-','-','*','',' '],$value);
-    if(function_exists('iconv'))$value=@iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$value)?:$value;
-    return trim(preg_replace('/[^\x20-\x7E]/','?',str_replace("\n",' ',$value))??'');
-}
-function automobile_receipt_wrap(string $value,int $columns):array {
-    $value=automobile_receipt_ascii($value);
-    if($value==='')return [];
-    return explode("\n",wordwrap($value,$columns,"\n",true));
-}
-function automobile_receipt_money($n):string{return number_format((float)$n,2,'.',',');}
-function automobile_receipt_lines(array $meta,array $rows,array $groups,array $config,string $paper):array {
-    $cols=$paper==='T58'?32:42;
-    $output=[];
-    $add=static function(string $text='',bool $bold=false,string $align='left')use(&$output,$cols):void {
-        $output[]=['text'=>substr(automobile_receipt_ascii($text),0,$cols),'bold'=>$bold,'align'=>$align];
-    };
-    $wrapped=static function(string $text,bool $bold=false,string $align='left')use(&$add,$cols):void {
-        foreach(automobile_receipt_wrap($text,$cols) as $line)$add($line,$bold,$align);
-    };
-    $rule=str_repeat('-', $cols);
-    if($config['header_text']!=='')$wrapped($config['header_text'],true,'center');
-    $wrapped($meta['company'],true,'center');
-    $wrapped($meta['branch'],false,'center');
-    if($config['show_address'] && $meta['company_address'])$wrapped($meta['company_address'],false,'center');
-    if($meta['company_mobile'])$wrapped('Phone: '.$meta['company_mobile'],false,'center');
-    if($config['show_gstin'] && $meta['gstin'])$wrapped('GSTIN: '.$meta['gstin'],false,'center');
-    $add($rule);
-    $add($meta['title'],true,'center');
-    $wrapped('No: '.$meta['number'],true);
-    $add('Date: '.$meta['date']);
-    if($config['show_customer']){
-        $wrapped('Customer: '.$meta['customer']);
-        if($meta['customer_mobile'])$wrapped('Mobile: '.$meta['customer_mobile']);
-        if($config['show_address'] && $meta['customer_address'])$wrapped('Address: '.$meta['customer_address']);
-    }
-    if($config['show_vehicle']){
-        if($meta['job'])$wrapped('Job: '.$meta['job']);
-        if($meta['vehicle'])$wrapped('Vehicle: '.$meta['vehicle']);
-        if($meta['vehicle_model'])$wrapped('Model: '.$meta['vehicle_model']);
-    }
-    $add($rule);
-    foreach($rows as $index=>$row){
-        $code=$row['product_code']?:($row['charge_code']?:'SERVICE');
-        $wrapped(($index+1).'. '.(string)$row['description'],true);
-        $qty=rtrim(rtrim(number_format((float)$row['quantity'],3,'.',''),'0'),'.');
-        $unit=(string)($row['unit_symbol']??'');
-        $rate=automobile_receipt_money($row['rate']);$line=automobile_receipt_money($row['line_total']);
-        $left=$qty.($unit?' '.$unit:'').' x '.$rate;
-        $space=$cols-strlen($left)-strlen($line);
-        if($space<1){$add($left);$add($line,false,'right');}
-        else $add($left.str_repeat(' ',$space).$line);
-        if($config['show_items_gst'] && (float)$row['gst_rate']>0) {
-            $add('  GST '.number_format((float)$row['gst_rate'],2).'% / Tax '.automobile_receipt_money($row['tax_amount']));
-        }
-    }
-    $add($rule);
-    $due=(float)($meta['settlement']['due']??0);
-    $details=[
-      ['Subtotal',$meta['subtotal']],
-      ['Discount',$meta['discount']],
-      ['Taxable',$meta['taxable']],
-      ['GST',$meta['gst']],
-    ];
-    foreach($details as [$label,$value]){
-        if($label!=='Subtotal' && abs((float)$value)<.005)continue;
-        $right=automobile_receipt_money($value);$space=max(1,$cols-strlen($label)-strlen($right));
-        $add($label.str_repeat(' ',$space).$right);
-    }
-    if(abs((float)$meta['round_off'])>=.005){
-        $right=automobile_receipt_money($meta['round_off']);$add('Round Off'.str_repeat(' ',max(1,$cols-9-strlen($right))).$right);
-    }
-    if(abs((float)$meta['loyalty'])>=.005){
-        $right=automobile_receipt_money($meta['loyalty']);$add('Loyalty'.str_repeat(' ',max(1,$cols-7-strlen($right))).$right);
-    }
-    $right=automobile_receipt_money($meta['grand']);
-    $add('TOTAL'.str_repeat(' ',max(1,$cols-5-strlen($right))).$right,true);
-    if($config['show_payments'] && $meta['type']==='SALE'){
-        $right=automobile_receipt_money($meta['settlement']['allocated']??0);
-        $add('Settled'.str_repeat(' ',max(1,$cols-7-strlen($right))).$right);
-        $right=automobile_receipt_money($due);
-        $add('BALANCE'.str_repeat(' ',max(1,$cols-7-strlen($right))).$right,true);
-    }
-    if($config['show_tax_breakup'] && $meta['tax_mode']==='GST' && count($groups)){
-        $add($rule);$add('TAX SUMMARY',true);
-        foreach($groups as $g){
-            $wrapped(number_format((float)$g['rate'],2).'% Base '.automobile_receipt_money($g['taxable']).' Tax '.automobile_receipt_money($g['tax']));
-        }
-    }
-    $add($rule);
-    if($meta['terms'])$wrapped($meta['terms']);
-    $wrapped($config['footer_text']!==''?$config['footer_text']:($meta['footer']?:'Thank you for your business'),false,'center');
-    $add('');
-    return $output;
-}
-function automobile_receipt_pdf(array $lines,string $paper,string $filename,int $copies=1):void {
-    $mm=$paper==='T58'?58.0:80.0;
-    $size=$paper==='T58'?7.1:8.0;
-    $rowHeight=$paper==='T58'?3.9:4.5;
-    $margin=3.0;
-    $maxRows=max(1,(int)floor((485-2*$margin)/$rowHeight));
-    $pdf=new FPDF('P','mm',[$mm,105]);
-    $pdf->SetAutoPageBreak(false);$pdf->SetTitle('Automobile ERP receipt');
-    $pdf->SetMargins($margin,$margin,$margin);
-    foreach(array_chunk($lines,$maxRows) as $chunk){
-        $height=max(60,min(490,$margin*2+count($chunk)*$rowHeight+2));
-        $pdf->AddPage('P',[$mm,$height]);
-        $y=$margin;
-        foreach($chunk as $item){
-            $pdf->SetFont('Courier',$item['bold']?'B':'',$size);
-            $pdf->SetXY($margin,$y);
-            $pdf->Cell($mm-$margin*2,$rowHeight,$item['text'],0,0,
-                 $item['align']==='right'?'R':($item['align']==='center'?'C':'L'));
-            $y+=$rowHeight;
-        }
-    }
-    // Avoid JSON content-type left by include/bootstrap.php.
-    while(ob_get_level()>0)ob_end_clean();
-    header_remove('Content-Type');header('Content-Type: application/pdf');
-    header('Content-Disposition: inline; filename="' . str_replace('"', '', $filename) . '"');
-    header('Cache-Control: private, no-store');
-    $pdf->Output('I',$filename);exit;
-}
-
-
-    $printStage='invoice template selection';
-    // Use the same optional designer, sizes and the original classic layout.
-    // Existing Distributor databases without invoice_print_templates use the classic design.
-    $typeKey=$isQuote?'QUOTE':'SALE';
-    if(in_array($paper,['T58','T80'],true)){
-        $thermal=invoice_template_resolve($pdo,$branchId,$typeKey,$paper,'P')
-            ??automobile_thermal_starter($paper);
-        $thermal=automobile_thermal_normalize($thermal,$paper);
-        $lines=automobile_receipt_lines($meta,$items,$taxGroups,$thermal,$paper);
-        $filename=preg_replace('/[^A-Za-z0-9_-]+/','_', (string)$invoice['document_no']).'_'.($paper==='T58'?'58mm':'80mm').'.pdf';
-        $mode=strtolower(trim((string)($body['print_mode']??'pdf')));
-        if($mode==='commands'){
-            $commands=[];
-            foreach($lines as $line){
-                $commands[]=['type'=>'text','value'=>$line['text'],
-                    'align'=>$line['align'],'bold'=>$line['bold'],'size'=>'normal'];
-            }
-            if($thermal['print']['feed_lines'])$commands[]=['type'=>'feed','lines'=>$thermal['print']['feed_lines']];
-            if($thermal['print']['auto_cut'])$commands[]=['type'=>'cut'];
-            while(ob_get_level()>0)ob_end_clean();
-            header_remove('Content-Type');
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['success'=>true,'message'=>'Thermal commands ready.',
-                'data'=>['commands'=>$commands,'width_mm'=>$paper==='T58'?58:80,
-                'copies'=>$thermal['print']['copies']]],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
-            exit;
-        }
-        if($mode!=='pdf')distributorOriginalPrintError('Invalid thermal print mode.');
-        $printStage='original thermal renderer';
-        automobile_receipt_pdf($lines,$paper,$filename,$thermal['print']['copies']);
-    }
-    $selectedTemplate=invoice_template_resolve($pdo,$branchId,$typeKey,$paper,$orientation);
+    $selectedTemplate=$previewDefinition??invoice_template_resolve($pdo,$branchId,$typeKey,$paper,$orientation);
     $filename=preg_replace('/[^A-Za-z0-9_-]+/','_', (string)$invoice['document_no']).'.pdf';
     if($selectedTemplate!==null){
         $printStage='original custom invoice template renderer';

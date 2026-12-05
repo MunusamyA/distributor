@@ -102,7 +102,7 @@ $pageTitle = 'Settings';
 
 <script src="assets/js/toaster.js"></script>
 
-<script src="assets/js/app.js"></script>
+<script src="assets/js/app.js"></script><script src="assets/js/automobile-local-thermal.js"></script>
 
 <?php $themeJsVersion = @filemtime(__DIR__ . '/assets/js/theme.js') ?: time(); ?>
 
@@ -230,6 +230,10 @@ $pageTitle = 'Settings';
 
         <button class="tab-button" type="button" role="tab" aria-selected="false" data-settings-tab="quantity">
             <i data-lucide="layers-3"></i><span>Sales / Purchase</span>
+        </button>
+
+        <button class="tab-button" type="button" role="tab" aria-selected="false" data-settings-tab="invoice_templates">
+            <i data-lucide="printer"></i><span>Invoice Templates</span>
         </button>
 
         <button class="tab-button" type="button" role="tab" aria-selected="false" data-settings-tab="mail">
@@ -1820,6 +1824,42 @@ $pageTitle = 'Settings';
     </form>
 </section>
 
+<section class="settings-panel pt-3" data-settings-panel="invoice_templates" hidden>
+    <div class="card form-card">
+        <div class="card-header"><h3 class="card-title">Invoice Templates</h3></div>
+        <div class="card-body">
+            <div id="invoiceTemplateStatus" class="muted" role="status">Loading templates…</div>
+            <form id="invoiceTemplateForm" hidden>
+                <div class="row row-cols-1 row-cols-md-2 row-cols-xl-4 g-3">
+                    <div class="col"><label for="invoiceTemplateDoc" class="form-label">Document</label><select id="invoiceTemplateDoc" class="form-select"><option value="SALE">Sales Invoice / Bill</option><option value="QUOTE">Quotation</option></select></div>
+                    <div class="col"><label for="invoiceTemplateProfile" class="form-label">Paper size</label><select id="invoiceTemplateProfile" class="form-select"><option value="A4:L">A4 Landscape</option><option value="A4:P">A4 Portrait</option><option value="A5:L">A5 Landscape</option><option value="A5:P">A5 Portrait</option><option value="T80:P">80mm Thermal</option><option value="T58:P">58mm Thermal</option></select></div>
+                    <div class="col"><label for="invoiceTemplateDesign" class="form-label">Invoice design</label><select id="invoiceTemplateDesign" class="form-select"></select></div>
+                    <div class="col"><label for="invoiceTemplateName" class="form-label">Template name</label><input id="invoiceTemplateName" class="form-control" maxlength="150" required></div>
+                </div>
+                <div class="mt-2 muted" id="invoiceTemplateCurrent" role="status"></div>
+                <div class="row g-3 mt-2">
+                    
+                    <div class="col-12 col-xl-6"><label for="invoiceTemplateJson" class="form-label">Template JSON</label><textarea id="invoiceTemplateJson" class="form-control" rows="24" spellcheck="false" required style="font-family:monospace;resize:vertical;min-height:420px" aria-label="Invoice layout JSON"></textarea>
+                        <details class="mt-2"><summary>JSON fields</summary><small class="muted">A4/A5 canvas: 297 × 210 mm (scaled to selected paper). Element kinds: text, logo, signature, line, box, table, summary. Text tokens use single braces, e.g. {company}, {customer}, {number}, {grand}. Use final_only:true for last-page elements and custom:true on summary for your own totals. Table columns: no, code, description, qty, primary_qty, secondary_qty, unit, secondary_unit, batch, hsn, rate, discount, taxable, gst, cgst, sgst, igst, tax_amount, amount. Use column_styles to set label, weight and alignment. Thermal: engine dotnet, ordered elements (text, separator, table, summary, payments, tax_summary, blank), print.copies, print.feed_lines and print.auto_cut. The text element uses value, align (left/center/right), bold. One table and summary required. Existing thermal flag-based designs remain supported.</small></details><div class="buttons mt-2"><button type="button" id="invoiceTemplateFormat" class="btn btn-outline-secondary">Format JSON</button><button type="button" id="invoiceTemplateCopy" class="btn btn-outline-secondary">Copy JSON</button></div>
+                    </div>
+                    <div class="col-12 col-xl-6"><label class="form-label" id="invoicePreviewLabel">PDF Preview</label><div id="invoiceThermalPreview" hidden style="min-height:340px;max-height:540px;overflow:auto;padding:12px;background:#e9edf2;border-radius:8px"></div><iframe id="invoiceTemplatePreviewFrame" title="Sample invoice PDF preview" style="width:100%;height:540px;border:1px solid var(--ui-border,#dce4ee);border-radius:8px;background:#f4f5f7" src="about:blank"></iframe><div class="muted" id="invoiceTemplatePreviewStatus" role="status" aria-live="polite">Preview updates automatically.</div></div>
+                </div>
+                <div id="invoiceAgentPanel" hidden class="mt-3">
+                    <div class="card-section-title"><div><strong>Windows .NET Print Agent</strong></div></div>
+                    <div class="row row-cols-1 row-cols-md-3 g-3">
+                        <div class="col"><label for="invoiceAgentPort" class="form-label">Local port</label><input id="invoiceAgentPort" class="form-control" type="number" min="17891" max="17920" value="17892"></div>
+                        <div class="col"><label for="invoiceAgentDevices" class="form-label">Available printers</label><select id="invoiceAgentDevices" class="form-select"><option value="">Load Printers</option></select></div>
+                        <div class="col"><label for="invoiceAgentName" class="form-label">Printer name</label><input id="invoiceAgentName" class="form-control" maxlength="150" placeholder="Exact Windows printer name"></div>
+                    </div>
+                    <div class="buttons mt-2"><button type="button" id="invoiceAgentLoad" class="btn btn-outline-secondary">Load Printers</button><button type="button" id="invoiceAgentTest" class="btn btn-outline-secondary">Test Print</button></div>
+                    <div id="invoiceAgentStatus" class="muted mt-2" role="status"></div>
+                </div>
+                <div class="buttons mt-3"><button type="submit" id="invoiceTemplateSave" class="btn btn-primary"><i data-lucide="save"></i> Save Template</button><button type="button" id="invoiceTemplateReset" class="btn btn-outline-secondary"><i data-lucide="rotate-ccw"></i> Reset / Inherit</button></div>
+            </form>
+        </div>
+    </div>
+</section>
+
 <script>
 
 (function (window, document) {
@@ -1832,7 +1872,7 @@ $pageTitle = 'Settings';
 
     var activeTab = "general";
 
-    var loaded = { general: false, security: false, theme: false, mail: false, numbering: false, quantity: false };
+    var loaded = { general: false, security: false, theme: false, mail: false, numbering: false, quantity: false, invoice_templates: false };
 
 
 
@@ -1940,6 +1980,7 @@ $pageTitle = 'Settings';
 
         loaded.numbering = false;
         loaded.quantity = false;
+        loaded.invoice_templates = false;
 
     }
 
@@ -1987,6 +2028,7 @@ $pageTitle = 'Settings';
 
         if (name === "numbering") return loadNumbering();
         if (name === "quantity") return loadQuantityMode();
+        if (name === "invoice_templates") return loadInvoiceTemplates();
 
     }
 
@@ -2013,6 +2055,155 @@ $pageTitle = 'Settings';
     });
 
 
+
+    /* INVOICE TEMPLATE ASSIGNMENT */
+    var invoiceForm = document.getElementById("invoiceTemplateForm");
+    var invoiceStatus = document.getElementById("invoiceTemplateStatus");
+    var invoiceDoc = document.getElementById("invoiceTemplateDoc");
+    var invoiceProfile = document.getElementById("invoiceTemplateProfile");
+    var invoiceDesign = document.getElementById("invoiceTemplateDesign");
+    var invoiceSave = document.getElementById("invoiceTemplateSave");
+    var invoiceCurrent = document.getElementById("invoiceTemplateCurrent");
+    var invoiceJson=document.getElementById("invoiceTemplateJson"), invoiceName=document.getElementById("invoiceTemplateName"), invoiceFrame=document.getElementById("invoiceTemplatePreviewFrame"), invoicePreviewStatus=document.getElementById("invoiceTemplatePreviewStatus"), invoiceReset=document.getElementById("invoiceTemplateReset");
+    var invoiceData = null, invoiceLoadSequence = 0, invoiceBusy = false, invoicePreviewSequence=0, invoicePreviewUrl=null, invoicePreviewTimer=null, invoicePreviewKey=null;
+    function invoiceOption(select, value, text) {
+        var option=document.createElement("option"); option.value=String(value); option.textContent=text; select.appendChild(option);
+    }
+    function starterInvoiceJson() {
+        var paper=invoiceProfile.value.split(":")[0];
+        if(paper==='T80'||paper==='T58') return {version:1,mode:'thermal',engine:'dotnet',paper:paper,show_items_gst:true,show_tax_breakup:true,show_payments:true,print:{copies:1,feed_lines:4,auto_cut:true},elements:[{type:'text',value:'{company}',align:'center',bold:true},{type:'text',value:'{company_address}',align:'center'},{type:'text',value:'GSTIN: {gstin}',align:'center'},{type:'separator'},{type:'text',value:'{title}',align:'center',bold:true},{type:'text',value:'Invoice: {number}'},{type:'text',value:'Date: {date}'},{type:'text',value:'Customer: {customer}'},{type:'separator'},{type:'table'},{type:'separator'},{type:'summary'},{type:'payments'},{type:'tax_summary'},{type:'separator'},{type:'text',value:'Thank you for your business',align:'center'}]};
+        return {version:1,show_page_numbers:true,elements:[
+          {id:'title',kind:'text',x:7,y:5,w:283,h:7,text:'{title}',size:12,bold:true,align:'C'},
+          {id:'logo',kind:'logo',x:7,y:14,w:24,h:20},
+          {id:'company',kind:'text',x:33,y:14,w:257,h:8,text:'{company}',size:16,bold:true,align:'C'},
+          {id:'address',kind:'text',x:33,y:24,w:257,h:6,text:'{company_address}',size:9,align:'C'},
+          {id:'gstin',kind:'text',x:7,y:33,w:283,h:6,text:'GSTIN: {gstin}    Phone: {company_mobile}',size:9,align:'C'},
+          {id:'customer',kind:'text',x:7,y:43,w:170,h:6,text:'Customer: {customer}',size:10,bold:true},
+          {id:'customer_address',kind:'text',x:7,y:50,w:170,h:6,text:'{customer_address}',size:8},
+          {id:'number',kind:'text',x:180,y:43,w:110,h:6,text:'No: {number}',size:9,align:'R'},
+          {id:'date',kind:'text',x:180,y:50,w:110,h:6,text:'Date: {date}',size:9,align:'R'},
+          {id:'items',kind:'table',x:7,y:60,w:283,h:90,size:8,columns:['no','description','qty','unit','rate','discount','gst','amount'],header_color:'#EFF2F6',font:'Arial',border_color:'#2D343E',line_width:0.2,header_height:8.2,row_min_height:8.3,column_styles:{description:{label:'Product Name',weight:90,align:'L'},amount:{label:'Amount',weight:40,align:'R'}}},
+          {id:'totals',kind:'summary',x:7,y:153,w:283,h:49,size:8,custom:true},
+          {id:'summary_box',kind:'box',x:7,y:153,w:283,h:49,final_only:true,border_color:'#2D343E'},
+          {id:'tax_heading',kind:'text',x:10,y:155,w:120,h:6,text:'Tax / Payment Summary',size:10,bold:true,final_only:true},
+          {id:'taxable',kind:'text',x:10,y:163,w:120,h:6,text:'Taxable: {taxable}    GST: {gst}',size:9,final_only:true},
+          {id:'paid',kind:'text',x:10,y:171,w:120,h:6,text:'Paid: {paid}    Balance: {balance}',size:9,final_only:true},
+          {id:'footer',kind:'text',x:10,y:181,w:120,h:6,text:'{footer}',size:8,final_only:true},
+          {id:'subtotal',kind:'text',x:135,y:155,w:150,h:6,text:'Subtotal: {subtotal}',align:'R',size:9,final_only:true},
+          {id:'discount',kind:'text',x:135,y:162,w:150,h:6,text:'Discount: {discount}',align:'R',size:9,final_only:true},
+          {id:'gst',kind:'text',x:135,y:169,w:150,h:6,text:'GST: {gst}    Round off: {round_off}',align:'R',size:9,final_only:true},
+          {id:'grand',kind:'text',x:135,y:177,w:150,h:8,text:'Grand Total: Rs. {grand}',align:'R',size:13,bold:true,fill_color:'#EFF2F6',final_only:true},
+          {id:'signature',kind:'signature',x:252,y:185,w:32,h:11,final_only:true},
+          {id:'signatory',kind:'text',x:190,y:196,w:95,h:5,text:'{signatory}',size:8,align:'R',final_only:true}
+        ]};
+    }
+    var thermalBox=document.getElementById('invoiceThermalPreview'), agentPanel=document.getElementById('invoiceAgentPanel');
+    function thermalProfile(){return AutoLocalThermal.isThermal(invoiceProfile.value.split(':')[0]);}
+    function invalidateInvoicePreview(){
+        clearTimeout(invoicePreviewTimer);invoicePreviewTimer=null;invoicePreviewKey=null;++invoicePreviewSequence;if(invoicePreviewUrl){URL.revokeObjectURL(invoicePreviewUrl);invoicePreviewUrl=null;}
+        invoiceFrame.src='about:blank';thermalBox.replaceChildren();var thermal=thermalProfile();
+        invoiceFrame.style.display=thermal?'none':'';thermalBox.hidden=!thermal;thermalBox.style.display=thermal?'block':'none';agentPanel.hidden=!thermal;agentPanel.style.display=thermal?'block':'none';
+        document.getElementById('invoicePreviewLabel').textContent=thermal?'Thermal Preview (.NET)':'PDF Preview';
+        invoicePreviewStatus.textContent='Preview updates automatically.';
+    }
+    function renderThermalCommands(data){
+        if(!Array.isArray(data.commands)||!data.commands.length)throw Error('No receipt commands returned.');
+        var receipt=document.createElement('div');receipt.style.cssText='box-sizing:content-box;margin:0 auto;padding:12px 8px;background:white;color:black;box-shadow:0 1px 5px #bbb;font:12px/1.45 monospace;max-width:100%;overflow:auto;width:'+(data.width_mm===58?32:42)+'ch';
+        data.commands.forEach(function(c){if(c.type==='text'){var line=document.createElement('div');line.style.whiteSpace='pre-wrap';line.style.overflowWrap='anywhere';line.style.textAlign=['left','center','right'].includes(c.align)?c.align:'left';line.style.fontWeight=c.bold?'bold':'normal';line.textContent=c.value||' ';receipt.appendChild(line);}else if(c.type==='feed'){var feed=document.createElement('div');feed.style.height=(Math.max(0,Math.min(12,Number(c.lines)||0))*1.45)+'em';receipt.appendChild(feed);}else if(c.type==='cut'){var cut=document.createElement('div');cut.style.borderTop='1px dashed #888';receipt.appendChild(cut);}});
+        thermalBox.replaceChildren(receipt);invoicePreviewStatus.textContent='Receipt command preview · '+data.width_mm+' mm · '+data.copies+' copy/copies · no print sent.';
+    }
+    var agentPort=document.getElementById('invoiceAgentPort'),agentDevices=document.getElementById('invoiceAgentDevices'),agentName=document.getElementById('invoiceAgentName'),agentStatus=document.getElementById('invoiceAgentStatus'),agentList=[],agentPrefix='autoERP.thermal.';
+    agentPort.value=localStorage.getItem(agentPrefix+'port')||'17892';agentName.value=localStorage.getItem(agentPrefix+'printer')||'';
+    function saveAgentPort(){var n=Number(agentPort.value);if(!Number.isInteger(n)||n<17891||n>17920)throw Error('Port must be 17891–17920.');if(localStorage.getItem(agentPrefix+'port')!==String(n)){localStorage.removeItem(agentPrefix+'printerId');localStorage.removeItem(agentPrefix+'printer');agentName.value='';agentList=[];agentDevices.replaceChildren(new Option('Load Printers',''));}localStorage.setItem(agentPrefix+'port',String(n));}
+    agentPort.addEventListener('change',function(){try{saveAgentPort();agentStatus.textContent='Port saved on this PC.';if(thermalProfile())loadInvoicePrinters();}catch(e){agentStatus.textContent=e.message;}});
+    agentName.addEventListener('change',function(){localStorage.removeItem(agentPrefix+'printerId');localStorage.setItem(agentPrefix+'printer',agentName.value.trim());agentDevices.value='';});
+    agentDevices.addEventListener('change',function(){var d=agentList[Number(agentDevices.value)];if(agentDevices.value===''||!d){localStorage.removeItem(agentPrefix+'printerId');localStorage.removeItem(agentPrefix+'printer');agentName.value='';return;}localStorage.setItem(agentPrefix+'printer',d.name);localStorage.setItem(agentPrefix+'printerId',d.id);agentName.value=d.name;});
+    async function loadInvoicePrinters(){try{saveAgentPort();var response=await AutoLocalThermal.devices();var details=response.details||response.Details||response.data?.details||response.data||response.Data||response;var rows=details.active_printers||details.activePrinters||details.ActivePrinters||[];if(!Array.isArray(rows))throw Error('Invalid printer list.');agentList=rows.map(function(r){return {name:String(r.printerName||r.PrinterName||r.printer_name||r.name||r.Name||r.label||r.id||r.printerId||''),id:String(r.printerId||r.PrinterId||r.printer_id||r.id||r.Id||'')};}).filter(d=>d.name);agentDevices.replaceChildren(new Option('Select printer',''));agentList.forEach((d,i)=>agentDevices.add(new Option(d.name+(d.id?' · '+d.id:''),String(i))));var savedId=localStorage.getItem(agentPrefix+'printerId')||'',savedName=localStorage.getItem(agentPrefix+'printer')||'';var matched=agentList.findIndex(d=>savedId?d.id===savedId:d.name===savedName);if(matched>=0){agentDevices.value=String(matched);}else{agentDevices.value='';}agentStatus.textContent=agentList.length+' printer(s) found. Select the required printer.';}catch(e){agentStatus.textContent=e.message;}}
+    document.getElementById('invoiceAgentLoad').addEventListener('click',loadInvoicePrinters);
+    document.getElementById('invoiceAgentTest').addEventListener('click',async function(){if(!thermalProfile()||!invoiceData||!invoiceData.can_manage)return;if(!confirm('Send the sample receipt to the selected Windows printer?'))return;var btn=this;btn.disabled=true;try{saveAgentPort();var body=invoicePayload();body.template_preview=true;body.paper_orientation=body.orientation;var response=await App.api('sales-print.php',{method:'POST',body:body});await AutoLocalThermal.send(response.data.commands,body.paper_size,1,'test');agentStatus.textContent='Sample receipt sent to Windows printer.';}catch(e){agentStatus.textContent=e.message;}finally{btn.disabled=false;}});
+    function queueInvoicePreview(delay){
+        invalidateInvoicePreview();
+        if(!invoiceData||!invoiceData.can_manage||invoiceBusy)return;
+        invoicePreviewTimer=setTimeout(previewInvoiceTemplate,delay||0);
+    }
+    function markInvoiceDirty(){queueInvoicePreview(650);}
+    function selectedInvoiceRow(){return (invoiceData.templates||[]).find(function(row){return String(row.id)===invoiceDesign.value;});}
+    function applyInvoiceRow(){
+        var row=selectedInvoiceRow();
+        invoiceJson.value=JSON.stringify(row?JSON.parse(row.definition_json):starterInvoiceJson(),null,2);
+        invoiceName.value=row?row.template_name:'Custom '+(invoiceDoc.value==='QUOTE'?'Quotation':'Invoice');
+        queueInvoicePreview(0);
+    }
+    function refreshInvoiceDesign() {
+        if (!invoiceData) return;
+        var profile=invoiceProfile.value.split(":"), doc=invoiceDoc.value;
+        var rows=(invoiceData.templates||[]).filter(function(row){return row.doc_type===doc&&row.paper_size===profile[0]&&row.orientation===profile[1];});
+        var saved=rows.find(row=>Number(row.branch_saved)===1);
+        var inherited=rows.find(row=>Number(row.is_default)===1&&Number(row.branch_saved)!==1);
+        invoiceDesign.replaceChildren();invoiceOption(invoiceDesign,0,'New custom JSON');
+        rows.forEach(function(row){invoiceOption(invoiceDesign,row.id,row.template_name+(Number(row.branch_saved)===1?' (branch default)':''));});
+        invoiceDesign.value=String((saved||inherited)?.id||0);
+        invoiceCurrent.textContent=saved?'Current: '+saved.template_name:(inherited?'Inherited: '+inherited.template_name:'No saved branch design. Starter JSON shown.');
+        var disabled=!invoiceData.can_manage||invoiceBusy;
+        [invoiceDesign,invoiceSave,invoiceReset,invoiceJson,invoiceName,document.getElementById('invoiceTemplateFormat')].forEach(function(el){el.disabled=disabled;});
+        applyInvoiceRow();
+    }
+    async function loadInvoiceTemplates() {
+        var sequence=++invoiceLoadSequence, scope=currentBranchId();
+        invoiceForm.hidden=true; invoiceForm.style.display='none'; invoiceStatus.textContent='Loading templates…'; invoiceData=null;invalidateInvoicePreview();
+        try {
+            var result=await App.api(sectionUrl('invoice_templates'));
+            if(sequence!==invoiceLoadSequence||scope!==currentBranchId()) return;
+            invoiceData=result.data||{};
+            if(!scope){invoiceStatus.textContent='Select a business branch in Settings Scope.';return;}
+            if(!invoiceData.installed){invoiceStatus.textContent='Import invoice-print-templates.sql to enable invoice templates.';return;}
+            invoiceStatus.textContent=''; invoiceForm.hidden=false; invoiceForm.style.display='';
+            refreshInvoiceDesign(); loaded.invoice_templates=true;
+        } catch(error){if(sequence===invoiceLoadSequence){invoiceStatus.textContent='Unable to load invoice templates.';App.showError(error,'Unable to load invoice templates.');}}
+    }
+    invoiceDoc.addEventListener('change',refreshInvoiceDesign);
+    invoiceProfile.addEventListener('change',function(){refreshInvoiceDesign();if(thermalProfile())loadInvoicePrinters();});
+    invoiceDesign.addEventListener('change',applyInvoiceRow);
+    invoiceJson.addEventListener('input',markInvoiceDirty);
+    invoiceJson.addEventListener('change',function(){if(invoicePreviewKey!==currentInvoicePreviewKey())queueInvoicePreview(0);});
+    function validatedInvoiceJson(){var value=JSON.parse(invoiceJson.value);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Enter a JSON object.');var raw=JSON.stringify(value);if(new Blob([raw]).size>100000)throw Error('Template JSON exceeds 100 KB.');return raw;}
+    document.getElementById('invoiceTemplateFormat').addEventListener('click',function(){try{invoiceJson.value=JSON.stringify(JSON.parse(validatedInvoiceJson()),null,2);}catch(error){invoicePreviewStatus.textContent=error.message;}});
+    document.getElementById('invoiceTemplateCopy').addEventListener('click',async function(){try{await navigator.clipboard.writeText(invoiceJson.value);showToast('JSON copied.',{type:'success',duration:3});}catch(error){invoiceJson.select();invoicePreviewStatus.textContent='Select and copy the JSON manually.';}});
+    function invoicePayload(){var profile=invoiceProfile.value.split(':');return addScope({doc_type:invoiceDoc.value,paper_size:profile[0],orientation:profile[1],definition_json:validatedInvoiceJson(),template_name:invoiceName.value.trim()});}
+    function currentInvoicePreviewKey(){return JSON.stringify([currentBranchId(),invoiceDoc.value,invoiceProfile.value,invoiceJson.value]);}
+    async function previewInvoiceTemplate(){
+        if(!invoiceData||!invoiceData.can_manage||invoiceBusy)return;
+        invalidateInvoicePreview();var sequence=invoicePreviewSequence,scope=currentBranchId();invoicePreviewKey=currentInvoicePreviewKey();
+        try{var body=invoicePayload();body.template_preview=true;body.paper_orientation=body.orientation;
+            if(thermalProfile()){
+                invoicePreviewStatus.textContent='Rendering receipt commands…';
+                var result=await App.api('sales-print.php',{method:'POST',body:body});
+                if(sequence!==invoicePreviewSequence||scope!==currentBranchId())return;
+                renderThermalCommands(result.data||{});
+            }else{
+                invoicePreviewStatus.textContent='Rendering PDF…';
+                var blob=await App.api('sales-print.php',{method:'POST',responseType:'blob',body:body});
+                if(sequence!==invoicePreviewSequence||scope!==currentBranchId())return;
+                if(!blob||!String(blob.type).includes('pdf'))throw Error('The server did not return a PDF.');
+                invoicePreviewUrl=URL.createObjectURL(blob);invoiceFrame.src=invoicePreviewUrl;invoicePreviewStatus.textContent='Sample PDF · current unsaved JSON';
+            }
+        }catch(error){if(sequence===invoicePreviewSequence)invoicePreviewStatus.textContent=error.message||'Unable to preview JSON.';}
+    }
+    async function saveInvoiceTemplate(inherit){
+        if(invoiceBusy||!invoiceData||!invoiceData.can_manage)return;
+        var scope=currentBranchId(),sequence=invoiceLoadSequence,body,saved=false;
+        try{if(inherit){var profile=invoiceProfile.value.split(':');body=addScope({doc_type:invoiceDoc.value,paper_size:profile[0],orientation:profile[1],inherit:true});}else{body=invoicePayload();if(!body.template_name)throw Error('Enter a template name.');}body.section='invoice_templates';}
+        catch(error){invoicePreviewStatus.textContent=error.message;return;}
+        invoiceBusy=true;invalidateInvoicePreview();[invoiceSave,invoiceDesign,invoiceDoc,invoiceProfile,invoiceReset,invoiceJson,invoiceName].forEach(function(el){el.disabled=true;});
+        try{var result=await App.api('api/settings.php',{method:'POST',body:body});
+            showToast(result.message||'Invoice template saved.',{type:'success',duration:3});
+            if(scope===currentBranchId()&&sequence===invoiceLoadSequence){invoiceData=result.data||{};saved=true;}
+        }catch(error){App.showError(error,'Unable to save invoice template.');}
+        finally{invoiceBusy=false;[invoiceDoc,invoiceProfile].forEach(function(el){el.disabled=false;});[invoiceSave,invoiceDesign,invoiceReset,invoiceJson,invoiceName,document.getElementById('invoiceTemplateFormat')].forEach(function(el){el.disabled=!invoiceData||!invoiceData.can_manage;});if(scope===currentBranchId()&&sequence===invoiceLoadSequence){if(saved)refreshInvoiceDesign();else queueInvoicePreview(0);}else if(invoiceData&&Number(invoiceData.branch_id)===Number(currentBranchId())){queueInvoicePreview(0);}}
+    }
+    invoiceForm.addEventListener('submit',function(event){event.preventDefault();saveInvoiceTemplate(false);});
+    invoiceReset.addEventListener('click',function(){if(confirm('Remove the saved custom layout for this branch and paper profile?'))saveInvoiceTemplate(true);});
+    window.addEventListener('beforeunload',function(){clearTimeout(invoicePreviewTimer);if(invoicePreviewUrl)URL.revokeObjectURL(invoicePreviewUrl);});
 
     /* SALES QUANTITY -------------------------------------------------------- */
     var quantityForm = document.getElementById("salesQuantityForm");
